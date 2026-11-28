@@ -57,6 +57,14 @@ versioning once tagged.
 - Unbounded growth of check history, abuse events, audit rows and the outbox.
 - Refresh no longer shares the 5/min login bucket behind a shared proxy IP.
 - Email notification channels are restricted to the account address.
+- Render/Docker builds failing after the PyJWT bump: `requirements.txt` carried a
+  malformed `PyJWT>=2.15.0JWT` spec that pip could not parse, and `constraints.txt`
+  still pinned `PyJWT==2.14.0` against the new requirement. The requirement is now
+  `PyJWT>=2.15.0` and the constraints closure was regenerated (`PyJWT==2.15.1`).
+- Frontend dependency audit is clean again: `@vue/test-utils` was bumped to 2.6.0 and
+  npm `overrides` move `js-beautify`'s `glob` (14.0.6) and `editorconfig` (4.0.1) off
+  the vulnerable `minimatch@9`/10 chain, so `minimatch` resolves to 11.0.9 and
+  `npm audit` reports 0 vulnerabilities (dev-only chain, but now resolved).
 
 ### Security
 - Permissions-Policy and SPA security headers added.
