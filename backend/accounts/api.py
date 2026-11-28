@@ -80,9 +80,18 @@ def _set_auth_cookies(response, refresh_token: str) -> None:
     auth_services.set_csrf_cookie(response)
 
 
-def _auth_failure_response(status: int, detail: str) -> JsonResponse:
+def _auth_failure_response(status: int, detail: str, *, clear_cookies: bool = True) -> JsonResponse:
+    """Error response for ``POST /auth/refresh``.
+
+    Cookies are only cleared when the presented session is genuinely dead
+    (malformed/expired refresh token, disabled account). A refresh rejected
+    because another tab already rotated the token, or because the CSRF header
+    raced a cookie swap, must keep the browser's cookies: the winner's fresh
+    cookies may already be there and deleting them would log out every tab.
+    """
     response = JsonResponse({"detail": detail}, status=status)
-    auth_services.clear_app_cookies(response)
+    if clear_cookies:
+        auth_services.clear_app_cookies(response)
     return response
 
 
@@ -166,7 +175,8 @@ def refresh(request):
     header_csrf = request.headers.get("x-csrf-token", "")
     cookie_csrf = request.COOKIES.get(settings.COOKIE_CSRF_NAME, "")
     if not cookie_csrf or not secrets.compare_digest(header_csrf, cookie_csrf):
-        return _auth_failure_response(403, "CSRF validation failed.")
+        # Keep cookies: the mismatch can be a cross-tab rotation race.
+        return _auth_failure_response(403, "CSRF validation failed.", clear_cookies=False)
 
     payload = auth_services.safe_decode_token(token, "refresh")
     if payload is None:
@@ -174,7 +184,8 @@ def refresh(request):
 
     if auth_services.is_refresh_revoked(token):
         logger.warning("refresh blocked: revoked token user_id=%s", payload.get("sub"))
-        return _auth_failure_response(401, "Refresh token has been revoked.")
+        # Keep cookies: a sibling tab may have just rotated in a fresh pair.
+        return _auth_failure_response(401, "Refresh token has been revoked.", clear_cookies=False)
 
     user = auth_services.user_from_payload(payload)
     if user is None:

@@ -175,13 +175,23 @@ router.afterEach((to) => {
   canonical.setAttribute('href', url)
 })
 
+// A readable cookie exists whenever a session may be present (it is set and
+// cleared alongside the httpOnly refresh cookie). Using its presence lets us
+// bootstrap on public routes only for returning users — so a logged-in user
+// opening /p/<slug> (or a monitored URL) in a new window still restores the
+// session instead of looking logged out, where anonymous visitors get no auth
+// round-trip. The silent refresh rotates the refresh token, so losing a
+// cross-tab rotation race must not wipe the session: the client re-reads the
+// cookies and retries once before giving up.
+function mayHaveSession() {
+  return /(?:^|;\s*)sm_csrf=/.test(document.cookie)
+}
+
 // Auth guard: bootstrap the session once (silent refresh via the httpOnly
-// cookie) only for routes that require auth. Public routes never probe or
-// rotate the session, so opening e.g. /p/<slug> in a new window can never
-// disturb the session held by another tab.
+// cookie), then enforce route access.
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (!auth.ready && to.meta.requiresAuth) await auth.bootstrap()
+  if (!auth.ready && (to.meta.requiresAuth || mayHaveSession())) await auth.bootstrap()
   if (to.meta.requiresAuth && !auth.isAuthenticated && auth.sessionDead) return { name: 'login' }
   if ((to.name === 'login' || to.name === 'register') && auth.isAuthenticated) {
     return { name: 'dashboard' }

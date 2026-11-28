@@ -33,8 +33,10 @@ export const useAuthStore = defineStore('auth', {
     },
 
     async bootstrap() {
-      // Called once at app start: /me will 401 without a token, which triggers
-      // the client's silent refresh (refresh cookie) — or we end up logged out.
+      // Called once at app start (also on public routes when a session cookie
+      // is present): /me will 401 without a token, which triggers the client's
+      // silent refresh (refresh cookie) — or we end up logged out. That refresh
+      // already retries once across tabs, so a rejection here is genuine.
       setOnUnauthorized(() => this.clear())
       try {
         const data = await authApi.me()
@@ -45,8 +47,9 @@ export const useAuthStore = defineStore('auth', {
         this.sessionDead = false
         logger.info('session restored for', data.username)
       } catch (error) {
-        // Only tear down the session on a genuine auth rejection. Transient
-        // failures (5xx, network) must not log the user out.
+        // Only tear down the session on a genuine auth rejection (401/403),
+        // after the client's single rotation-race retry has already failed.
+        // Transient failures (5xx, network) must not log the user out.
         if (error.status === 401 || error.status === 403) {
           this.clear()
         } else {

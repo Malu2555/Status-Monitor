@@ -68,6 +68,10 @@ class AuthFlowTests(TestCase):
         self._register()
         resp = self.client.post("/api/auth/refresh")
         self.assertEqual(resp.status_code, 403)
+        # A stale CSRF header can be a cross-tab rotation race; never delete
+        # the session cookies on this rejection.
+        self.assertNotIn(settings.COOKIE_REFRESH_NAME, resp.cookies)
+        self.assertNotIn(settings.COOKIE_CSRF_NAME, resp.cookies)
 
     def test_refresh_rotates_and_revokes_old_token(self):
         self._register()
@@ -81,6 +85,38 @@ class AuthFlowTests(TestCase):
         self.client.cookies[settings.COOKIE_REFRESH_NAME] = old_refresh
         resp = self.client.post("/api/auth/refresh", headers=self._csrf_header())
         self.assertEqual(resp.status_code, 401)
+
+    def test_refresh_rotation_reject_keeps_winner_cookies(self):
+        """The tab that loses the rotation race must not sign everyone out.
+
+        Rejecting a just-revoked token used to delete both cookies, which wiped
+        the fresh pair the winning tab had already stored in the browser. The
+        loser's response must leave them alone so a retry can succeed.
+        """
+        self._register()
+        old_refresh = self.client.cookies[settings.COOKIE_REFRESH_NAME].value
+        resp = self.client.post("/api/auth/refresh", headers=self._csrf_header())
+        self.assertEqual(resp.status_code, 200)
+        fresh_refresh = self.client.cookies[settings.COOKIE_REFRESH_NAME].value
+        self.assertNotEqual(old_refresh, fresh_refresh)
+        # The losing tab replays the old token: rejected, cookies untouched.
+        self.client.cookies[settings.COOKIE_REFRESH_NAME] = old_refresh
+        resp = self.client.post("/api/auth/refresh", headers=self._csrf_header())
+        self.assertEqual(resp.status_code, 401)
+        self.assertNotIn(settings.COOKIE_REFRESH_NAME, resp.cookies)
+        self.assertNotIn(settings.COOKIE_CSRF_NAME, resp.cookies)
+        # And the winner's pair still refreshes cleanly afterwards.
+        self.client.cookies[settings.COOKIE_REFRESH_NAME] = fresh_refresh
+        resp = self.client.post("/api/auth/refresh", headers=self._csrf_header())
+        self.assertEqual(resp.status_code, 200)
+
+    def test_refresh_invalid_token_clears_cookies(self):
+        self._register()
+        self.client.cookies[settings.COOKIE_REFRESH_NAME] = "not-a-jwt"
+        resp = self.client.post("/api/auth/refresh", headers=self._csrf_header())
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn(settings.COOKIE_REFRESH_NAME, resp.cookies)
+        self.assertIn(settings.COOKIE_CSRF_NAME, resp.cookies)
 
     def test_logout_revokes_refresh(self):
         resp = self._register()

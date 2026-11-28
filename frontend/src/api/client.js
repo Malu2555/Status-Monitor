@@ -34,8 +34,14 @@ export function getCsrfToken() {
   return match ? decodeURIComponent(match[1]) : ''
 }
 
-// POST /api/auth/refresh once; concurrent callers share a single request.
-function refreshAccessToken() {
+// POST /api/auth/refresh once; concurrent callers in this tab share a single
+// request. The backend burns the presented refresh token on every refresh, so
+// two tabs refreshing at the same moment race: the winner rotates the cookie,
+// while the loser sees 401 (token just revoked) or 403 (its CSRF header no
+// longer matches the swapped cookie). Neither means the session is dead — the
+// browser already holds the winner's fresh cookie — so re-read the cookies and
+// try once more before ending anything.
+function refreshRequest() {
   if (!refreshPromise) {
     logger.debug('refreshing access token via httpOnly cookie')
     refreshPromise = fetch('/api/auth/refresh', {
@@ -54,6 +60,41 @@ function refreshAccessToken() {
       })
   }
   return refreshPromise
+}
+
+// How long we wait for a sibling tab's rotated cookies to become visible.
+const ROTATION_RACE_WAIT_MS = 1000
+const ROTATION_RACE_POLL_MS = 100
+
+function isRotationRace(error) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
+// The CSRF cookie is re-issued on every refresh, so a changed value means the
+// winning tab's Set-Cookie has landed and the retry will send the fresh pair.
+async function waitForRotatedCsrf(previous) {
+  const deadline = Date.now() + ROTATION_RACE_WAIT_MS
+  while (Date.now() < deadline) {
+    const current = getCsrfToken()
+    if (current && current !== previous) return true
+    await new Promise((resolve) => setTimeout(resolve, ROTATION_RACE_POLL_MS))
+  }
+  return false
+}
+
+// One silent refresh, retried once after a lost cross-tab rotation race.
+async function refreshAccessToken() {
+  const csrfBefore = getCsrfToken()
+  try {
+    return await refreshRequest()
+  } catch (error) {
+    // Only a rejection while a session existed can be a rotation race; without
+    // a CSRF cookie there is nothing to recover and no reason to delay.
+    if (!isRotationRace(error) || !csrfBefore) throw error
+    logger.warn('refresh rejected — waiting for a rotated cookie, retrying once')
+    await waitForRotatedCsrf(csrfBefore)
+    return refreshRequest()
+  }
 }
 
 // Turn any error body into readable text. Django Ninja returns a list of
@@ -116,8 +157,9 @@ export async function apiFetch(path, { method = 'GET', body, auth = true } = {})
       headers.Authorization = `Bearer ${accessToken}`
       res = await doFetch()
     } catch (error) {
-      // Only end the session when auth was genuinely rejected (401). A
-      // transient 5xx/network failure must not log the user out.
+      // The refresh helper already retried once after a rotation race, so a
+      // 401 here means the session is genuinely gone. Transient 5xx/network
+      // failures must not log the user out.
       if (error instanceof ApiError && error.status === 401) {
         accessToken = null
         logger.warn('session refresh rejected — ending session')

@@ -61,6 +61,14 @@ versioning once tagged.
   malformed `PyJWT>=2.15.0JWT` spec that pip could not parse, and `constraints.txt`
   still pinned `PyJWT==2.14.0` against the new requirement. The requirement is now
   `PyJWT>=2.15.0` and the constraints closure was regenerated (`PyJWT==2.15.1`).
+- Session loss when opening a monitored URL or status page in a new tab: public
+  routes now bootstrap the session for returning users via the readable
+  `sm_csrf` cookie, so a logged-in user is no longer served the anonymous
+  landing page there. Silent refresh rotates the refresh token, so a tab that
+  loses a cross-tab rotation race now waits for the winner's rotated cookie and
+  retries once (401/403) before the session is cleared, and the backend no
+  longer deletes the browser's cookies when it rejects an already-rotated token
+  or a raced CSRF header — that deletion was what logged every tab out.
 - Frontend dependency audit is clean again: `@vue/test-utils` was bumped to 2.6.0 and
   npm `overrides` move `js-beautify`'s `glob` (14.0.6) and `editorconfig` (4.0.1) off
   the vulnerable `minimatch@9`/10 chain, so `minimatch` resolves to 11.0.9 and
