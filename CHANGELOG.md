@@ -79,6 +79,25 @@ versioning once tagged.
   public navbar also switches to the app navigation for authenticated users on
   public routes again, so a logged-in visitor is never stranded on the landing
   page without a way back to the dashboard.
+- Public pages no longer flash the marketing navbar (Features / Use Cases /
+  Login) for a logged-in visitor while the session is restored: the router
+  resolves the session question once per load (anonymous visitors are marked
+  ready without an API round-trip) and the navbar shows a neutral placeholder
+  bar until the answer is known.
+- The notification channel "Send test" button no longer returns 429 after a
+  normal dashboard session: ninja keys throttle history by scope only, and
+  every monitor/billing/channel route shared the `monitor_auth` bucket, so the
+  test endpoint's 10/h budget was starved by ordinary reads. Test sends
+  (`channel_test`), immediate crawls (`monitor_crawl_run`), postmortems
+  (`incident_postmortem`) and checkout/portal (`billing_action`) now each have
+  their own scope.
+- Clicks no longer spawn new tabs by accident: a monitor's URL text opens its
+  detail page in the same tab (the small globe control opens the real monitored
+  site in a new tab), and a status page's "View" navigates in-app.
+- Silent refresh is serialized across tabs with a short-lived localStorage lock
+  (TTL recovery + storage-unavailable fallback), so two tabs can no longer race
+  the single-use refresh token and randomly sign each other out; the race retry
+  also waits longer for the rotated cookie to appear.
 - Scheduler resilience: the container runs `run_scheduler` under a restart
   watchdog (a crashed loop used to stop every check silently), each pass drops
   stale DB connections, and every pass writes a heartbeat that `/api/health`

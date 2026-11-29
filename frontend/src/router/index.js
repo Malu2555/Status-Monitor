@@ -187,11 +187,16 @@ function mayHaveSession() {
   return /(?:^|;\s*)sm_csrf=/.test(document.cookie)
 }
 
-// Auth guard: bootstrap the session once (silent refresh via the httpOnly
-// cookie), then enforce route access.
+// Auth guard: answer the session question exactly once per app load. Routes
+// that require auth always bootstrap; public routes only when a session cookie
+// exists, and anonymous visitors are marked ready synchronously — so the
+// navbar never renders a guessed state and no pointless /me round-trip runs.
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
-  if (!auth.ready && (to.meta.requiresAuth || mayHaveSession())) await auth.bootstrap()
+  if (!auth.ready) {
+    if (to.meta.requiresAuth || mayHaveSession()) await auth.bootstrap()
+    else auth.markReady()
+  }
   if (to.meta.requiresAuth && !auth.isAuthenticated && auth.sessionDead) return { name: 'login' }
   if ((to.name === 'login' || to.name === 'register') && auth.isAuthenticated) {
     return { name: 'dashboard' }

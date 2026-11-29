@@ -1,8 +1,10 @@
 <script setup>
 // One row in the monitors list: status dot + name/url, latency, status, checked.
-// Row click selects (opens the inline detail); action buttons emit edit/delete.
+// Clicking anywhere (row or URL text) opens the monitor's detail page; the
+// small globe control is the explicit way to open the monitored site itself.
 import { computed } from 'vue'
 import { formatMs, kindLabel, timeAgo } from '../utils/format'
+import AppIcon from './AppIcon.vue'
 import StatusBadge from './StatusBadge.vue'
 
 const props = defineProps({
@@ -35,16 +37,27 @@ const responseText = computed(() => {
       <div>
         <span class="monitor-row__name">{{ monitor.name }}</span>
         <span class="monitor-row__kind">· {{ kindLabel(monitor.kind) }}</span>
-        <a
-          v-if="monitor.url"
-          class="monitor-row__url truncate"
-          :href="monitor.url"
-          target="_blank"
-          rel="noopener"
-          @click.stop
-        >
-          {{ monitor.url }}
-        </a>
+        <span v-if="monitor.url" class="monitor-row__url-row">
+          <button
+            type="button"
+            class="monitor-row__url truncate"
+            title="Open monitor details"
+            @click.stop="$emit('select', monitor)"
+          >
+            {{ monitor.url }}
+          </button>
+          <a
+            :href="monitor.url"
+            target="_blank"
+            rel="noopener"
+            class="monitor-row__visit"
+            title="Open the monitored site in a new tab"
+            aria-label="Open the monitored site in a new tab"
+            @click.stop
+          >
+            <AppIcon name="globe" :size="12" />
+          </a>
+        </span>
       </div>
     </div>
     <div class="monitor-row__perf text-sm text-muted">{{ responseText }}</div>

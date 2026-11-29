@@ -32,6 +32,13 @@ export const useAuthStore = defineStore('auth', {
       this.sessionDead = true
     },
 
+    markReady() {
+      // The session question is answered without a round-trip: there is no
+      // session cookie, so this tab is anonymous. Keeps the navbar from
+      // flashing the wrong state on public routes.
+      this.ready = true
+    },
+
     async bootstrap() {
       // Called once at app start (also on public routes when a session cookie
       // is present): /me will 401 without a token, which triggers the client's

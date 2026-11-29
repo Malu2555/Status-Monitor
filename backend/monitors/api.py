@@ -20,7 +20,7 @@ from ninja.errors import HttpError
 
 from accounts.auth import ApiKeyAuth, AuthBearer
 from audit.services import audit_log
-from config.throttling import MonitorAuthThrottle, PublicAnonThrottle
+from config.throttling import CrawlRunThrottle, MonitorAuthThrottle, PostmortemThrottle, PublicAnonThrottle
 
 from .models import (
     BrokenLink,
@@ -636,7 +636,7 @@ def monitor_crawl(request, monitor_id: int):
 @router.post(
     "/{monitor_id}/crawl/run",
     response=CrawlReportOut,
-    throttle=[MonitorAuthThrottle("10/h")],
+    throttle=[CrawlRunThrottle("10/h")],
     url_name="monitor_crawl_run",
 )
 def monitor_crawl_run(request, monitor_id: int):
@@ -660,7 +660,7 @@ def monitor_crawl_run(request, monitor_id: int):
 @router.post(
     "/{monitor_id}/incidents/{incident_id}/postmortem",
     response=PostmortemOut,
-    throttle=[MonitorAuthThrottle("30/h")],
+    throttle=[PostmortemThrottle("30/h")],
     url_name="incident_postmortem",
 )
 def incident_postmortem(request, monitor_id: int, incident_id: int):

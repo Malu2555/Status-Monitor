@@ -17,7 +17,7 @@ from pydantic import Field
 from accounts.auth import AuthBearer
 from audit.services import audit_log
 from billing.services import can_add_channel
-from config.throttling import MonitorAuthThrottle
+from config.throttling import ChannelTestThrottle, MonitorAuthThrottle
 from core.net import validate_target_url
 from monitors.models import Monitor
 
@@ -225,7 +225,7 @@ def delete_channel(request, channel_id: int):
 @router.post(
     "/channels/{channel_id}/test",
     response=ChannelTestOut,
-    throttle=[MonitorAuthThrottle("10/h")],
+    throttle=[ChannelTestThrottle("10/h")],
     url_name="test_channel",
 )
 def test_channel(request, channel_id: int):

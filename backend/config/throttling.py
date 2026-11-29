@@ -100,9 +100,39 @@ class SchedulerThrottle(_TestAwareThrottle, AnonRateThrottle):
 
 
 class MonitorAuthThrottle(_TestAwareThrottle, AuthRateThrottle):
-    """Per-user limit for monitor CRUD and billing endpoints."""
+    """Per-user limit for the high-rate monitor read/CRUD endpoints.
+
+    Ninja keys throttle history by scope only (the rate is not part of the
+    cache key), so a single class must never be reused with different rates:
+    the strictest rate would otherwise be applied to the shared bucket.
+    Strict, low-rate actions get their own classes below.
+    """
 
     scope = "monitor_auth"
+
+
+class ChannelTestThrottle(_TestAwareThrottle, AuthRateThrottle):
+    """Test-send budget for notification channels (kept out of monitor traffic)."""
+
+    scope = "channel_test"
+
+
+class CrawlRunThrottle(_TestAwareThrottle, AuthRateThrottle):
+    """Immediate broken-link crawl runs (expensive, so a strict own budget)."""
+
+    scope = "monitor_crawl_run"
+
+
+class PostmortemThrottle(_TestAwareThrottle, AuthRateThrottle):
+    """Postmortem draft generation, separate from read traffic."""
+
+    scope = "incident_postmortem"
+
+
+class BillingActionThrottle(_TestAwareThrottle, AuthRateThrottle):
+    """Checkout/portal session creation, separate from monitor traffic."""
+
+    scope = "billing_action"
 
 
 class GlobalAnonThrottle(_TestAwareThrottle, AnonRateThrottle):

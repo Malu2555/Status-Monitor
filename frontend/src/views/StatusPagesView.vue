@@ -190,7 +190,7 @@ onMounted(load)
           </span>
         </div>
         <div class="flex justify-end gap-2 mt-3 flex-wrap">
-          <router-link :to="'/p/' + p.slug" target="_blank" class="btn btn-ghost btn-sm">View</router-link>
+          <router-link :to="'/p/' + p.slug" class="btn btn-ghost btn-sm">View</router-link>
           <button class="btn btn-ghost btn-sm" @click="openEdit(p)">Edit</button>
           <button class="btn btn-danger btn-sm" @click="remove(p)">Delete</button>
         </div>

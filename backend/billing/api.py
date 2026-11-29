@@ -5,6 +5,7 @@ HTTP status codes: 200 OK · 400 unknown plan / missing product / no customer ·
 configured. Webhook: 200 received · 400 invalid payload/signature · 503 not
 configured.
 """
+
 import json
 import logging
 
@@ -15,7 +16,7 @@ from ninja.errors import HttpError
 
 from accounts.auth import AuthBearer
 from audit.services import audit_log
-from config.throttling import MonitorAuthThrottle, PublicAnonThrottle, SessionAuthThrottle
+from config.throttling import BillingActionThrottle, PublicAnonThrottle, SessionAuthThrottle
 
 from . import services as billing
 from .schemas import BillingSummaryOut, CheckoutIn, CheckoutOut
@@ -29,7 +30,7 @@ logger = logging.getLogger("billing")
     "/checkout",
     auth=AuthBearer(),
     response=CheckoutOut,
-    throttle=[MonitorAuthThrottle("20/h")],
+    throttle=[BillingActionThrottle("20/h")],
     url_name="billing_checkout",
 )
 def checkout(request, payload: CheckoutIn):
@@ -50,7 +51,7 @@ def checkout(request, payload: CheckoutIn):
     "/portal",
     auth=AuthBearer(),
     response=CheckoutOut,
-    throttle=[MonitorAuthThrottle("20/h")],
+    throttle=[BillingActionThrottle("20/h")],
     url_name="billing_portal",
 )
 def portal(request):

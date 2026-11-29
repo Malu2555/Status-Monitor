@@ -88,7 +88,18 @@ async function onLogout() {
 </script>
 
 <template>
-  <header ref="headerRef" class="navbar">
+  <!-- Until the session is known, render a neutral bar: showing the marketing
+       navbar for a logged-in user (or vice versa) causes a visible flash. -->
+  <header v-if="!auth.ready" class="navbar navbar--loading" aria-hidden="true">
+    <div class="navbar-inner">
+      <span class="brand">
+        <AppLogo :size="28" />
+        <span>Status Monitor</span>
+      </span>
+    </div>
+  </header>
+
+  <header v-else ref="headerRef" class="navbar">
     <div class="navbar-inner">
       <router-link :to="{ name: 'home' }" class="brand" @click="menuOpen = false">
         <AppLogo :size="28" />

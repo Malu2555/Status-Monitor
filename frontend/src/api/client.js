@@ -62,9 +62,40 @@ function refreshRequest() {
   return refreshPromise
 }
 
-// How long we wait for a sibling tab's rotated cookies to become visible.
-const ROTATION_RACE_WAIT_MS = 1000
+// How long a tab waits for another tab's refresh to finish before going it
+// alone, and how long it waits for the rotated CSRF cookie to become visible.
+const ROTATION_LOCK_WAIT_MS = 5000
+const ROTATION_RACE_WAIT_MS = 2000
 const ROTATION_RACE_POLL_MS = 100
+
+const REFRESH_LOCK_KEY = 'sm_refresh_lock'
+const REFRESH_LOCK_TTL_MS = 10000
+
+// Best-effort cross-tab mutex: the refresh token is single-use, so only one tab
+// may refresh at a time. Returns the token we hold, 'unlocked' when storage is
+// unavailable, or null while another tab holds the lock.
+function tryAcquireRefreshLock() {
+  try {
+    const now = Date.now()
+    const current = localStorage.getItem(REFRESH_LOCK_KEY)
+    if (current && now - Number(current) < REFRESH_LOCK_TTL_MS) return null
+    const token = `${now}:${Math.random().toString(36).slice(2)}`
+    localStorage.setItem(REFRESH_LOCK_KEY, token)
+    // Read back: a tab that wrote at the same instant may have replaced ours.
+    return localStorage.getItem(REFRESH_LOCK_KEY) === token ? token : null
+  } catch {
+    return 'unlocked' // private mode / storage disabled — proceed without a lock
+  }
+}
+
+function releaseRefreshLock(token) {
+  if (token === 'unlocked') return
+  try {
+    if (localStorage.getItem(REFRESH_LOCK_KEY) === token) localStorage.removeItem(REFRESH_LOCK_KEY)
+  } catch {
+    /* storage unavailable — nothing to release */
+  }
+}
 
 function isRotationRace(error) {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -82,8 +113,15 @@ async function waitForRotatedCsrf(previous) {
   return false
 }
 
-// One silent refresh, retried once after a lost cross-tab rotation race.
+// One silent refresh, serialized across tabs, retried once after a lost race.
 async function refreshAccessToken() {
+  const deadline = Date.now() + ROTATION_LOCK_WAIT_MS
+  let lock = tryAcquireRefreshLock()
+  while (!lock && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, ROTATION_RACE_POLL_MS * 2))
+    lock = tryAcquireRefreshLock()
+  }
+  if (!lock) lock = 'unlocked' // lock stuck past its TTL — refresh anyway
   const csrfBefore = getCsrfToken()
   try {
     return await refreshRequest()
@@ -94,6 +132,8 @@ async function refreshAccessToken() {
     logger.warn('refresh rejected — waiting for a rotated cookie, retrying once')
     await waitForRotatedCsrf(csrfBefore)
     return refreshRequest()
+  } finally {
+    releaseRefreshLock(lock)
   }
 }
 

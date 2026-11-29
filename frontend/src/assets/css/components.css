@@ -50,6 +50,8 @@
   padding-right: max(var(--space-6), env(safe-area-inset-right));
   position: relative;
 }
+/* Neutral bar shown until the session state is known (prevents a navbar flash). */
+.navbar--loading { pointer-events: none; }
 .nav-links {
   display: flex;
   align-items: center;
@@ -771,6 +773,21 @@ body:has(.mobile-cta) .site-footer {
 .monitor-row__name { font-weight: 600; }
 .monitor-row__kind { font-size: var(--text-xs); color: var(--color-muted); }
 .monitor-row__url { display: block; font-size: var(--text-xs); color: var(--color-muted); }
+/* URL text opens the monitor's detail page; the globe opens the real site. */
+.monitor-row__url-row { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.monitor-row__url-row .monitor-row__url { min-width: 0; }
+button.monitor-row__url {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.monitor-row__url:hover { color: var(--color-primary-deep); text-decoration: underline; }
+.monitor-row__visit { display: inline-flex; align-items: center; flex: none; color: var(--color-muted); }
+.monitor-row__visit:hover { color: var(--color-primary-deep); }
 .monitor-row__actions { display: flex; justify-content: flex-end; gap: var(--space-1); }
 
 @media (max-width: 760px) {
