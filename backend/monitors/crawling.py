@@ -16,6 +16,8 @@ from bs4 import BeautifulSoup
 from django.conf import settings
 from django.utils import timezone
 
+from core.net import pinned_request_parts, resolve_pinned_target
+
 from .models import BrokenLink, CrawlRun, Monitor
 from .services import record_check_result, validate_target_url
 
@@ -53,8 +55,9 @@ def _robots_for(client: httpx.Client, start_url: str) -> RobotFileParser | None:
     parts = urlsplit(start_url)
     robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
     try:
-        validate_target_url(robots_url)
-        response = client.get(robots_url, headers={"User-Agent": USER_AGENT})
+        target = resolve_pinned_target(robots_url)
+        pinned_url, headers, extensions = pinned_request_parts(target, {"User-Agent": USER_AGENT})
+        response = client.get(pinned_url, headers=headers, extensions=extensions)
         if response.status_code >= 400:
             return None
         parser = RobotFileParser()
@@ -65,14 +68,18 @@ def _robots_for(client: httpx.Client, start_url: str) -> RobotFileParser | None:
 
 
 def _fetch_page(client: httpx.Client, url: str, robots: RobotFileParser | None) -> tuple[int | None, str]:
-    """Fetch one HTML page, following redirects with SSRF validation."""
+    """Fetch one HTML page, following redirects with SSRF validation + IP pinning."""
     current = url
     try:
         for _ in range(settings.CHECK_MAX_REDIRECTS + 1):
-            current = validate_target_url(current)
+            target = resolve_pinned_target(current)
+            current = target.url
             if robots is not None and not robots.can_fetch(USER_AGENT, current):
                 return None, ""
-            response = client.get(current, headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*"})
+            pinned_url, headers, extensions = pinned_request_parts(
+                target, {"User-Agent": USER_AGENT, "Accept": "text/html,*/*"}
+            )
+            response = client.get(pinned_url, headers=headers, extensions=extensions)
             if response.status_code in (301, 302, 303, 307, 308):
                 location = response.headers.get("location")
                 if location:
@@ -89,14 +96,14 @@ def _fetch_page(client: httpx.Client, url: str, robots: RobotFileParser | None) 
 def _check_link(client: httpx.Client, url: str) -> tuple[int | None, str, bool]:
     """Return (status_code, error, skipped). skipped=True means SSRF-blocked."""
     try:
-        validate_target_url(url)
+        target = resolve_pinned_target(url)
+        pinned_url, headers, extensions = pinned_request_parts(target, {"User-Agent": USER_AGENT, "Accept": "*/*"})
     except ValueError:
         return None, "", True
-    headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     try:
-        response = client.head(url, headers=headers)
+        response = client.head(pinned_url, headers=headers, extensions=extensions)
         if response.status_code in (403, 405, 501):
-            response = client.get(url, headers=headers)
+            response = client.get(pinned_url, headers=headers, extensions=extensions)
         if 200 <= response.status_code < 400:
             return response.status_code, "", False
         return response.status_code, f"HTTP {response.status_code}", False

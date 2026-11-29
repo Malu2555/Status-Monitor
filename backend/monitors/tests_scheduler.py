@@ -7,6 +7,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 
+from core.telemetry import SCHEDULER_HEARTBEAT_KEY
 from monitors.models import Monitor
 
 
@@ -67,3 +68,8 @@ class RunSchedulerCommandTests(TestCase):
         call_command("run_scheduler", "--once", "--all", stdout=second)
         self.assertIn("check_ssl", first.getvalue())
         self.assertNotIn("[scheduler] check_ssl", second.getvalue())
+
+    def test_pass_writes_heartbeat_for_health_probe(self):
+        cache.delete(SCHEDULER_HEARTBEAT_KEY)
+        call_command("run_scheduler", "--once", stdout=StringIO())
+        self.assertIsNotNone(cache.get(SCHEDULER_HEARTBEAT_KEY))

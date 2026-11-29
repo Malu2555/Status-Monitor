@@ -1,14 +1,33 @@
 """Monitor API + check-engine tests."""
 
 import json
+import socket
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from django.core.management import call_command
 from django.test import TestCase
 
+from core.net import PinnedTarget
+
 from .models import Check, Monitor
 from .services import run_check
+
+
+def fake_pinned_target(url: str) -> PinnedTarget:
+    """Hermetic stand-in for ``resolve_pinned_target`` (no DNS, same host)."""
+    parts = urlsplit(url)
+    https = parts.scheme == "https"
+    host = parts.hostname or "example.com"
+    return PinnedTarget(
+        url=url,
+        host=host,
+        port=parts.port or (443 if https else 80),
+        ip=host,
+        family=socket.AF_INET,
+        https=https,
+    )
 
 
 class FakeResponse:
@@ -26,7 +45,7 @@ class FakeClient:
     def __exit__(self, *args, **kwargs):
         pass
 
-    def get(self, url, headers=None):
+    def get(self, url, headers=None, **kwargs):
         return FakeResponse()
 
 
@@ -86,7 +105,7 @@ class MonitorApiTests(TestCase):
     def test_public_list_excludes_private_and_inactive(self):
         created = self._create({"name": "Site", "url": "https://example.com", "is_public": True}).json()
         resp = self.client.get("/api/public/monitors")
-        self.assertIn(created["id"], [m["id"] for m in resp.json()])
+        self.assertIn(created["id"], [m["id"] for m in resp.json()["monitors"]])
         # hide it
         self.client.patch(
             f"/api/monitors/{created['id']}",
@@ -95,7 +114,7 @@ class MonitorApiTests(TestCase):
             headers=self._auth(),
         )
         resp = self.client.get("/api/public/monitors")
-        self.assertNotIn(created["id"], [m["id"] for m in resp.json()])
+        self.assertNotIn(created["id"], [m["id"] for m in resp.json()["monitors"]])
 
     def test_ownership_isolation(self):
         created = self._create({"name": "Mine", "url": "https://example.com"}).json()
@@ -123,7 +142,7 @@ class MonitorApiTests(TestCase):
         monitor = Monitor.objects.get(pk=created["id"])
         with (
             patch("monitors.services.httpx.Client", FakeClient),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             result = run_check(monitor)
         self.assertTrue(result["is_up"])
@@ -135,7 +154,7 @@ class MonitorApiTests(TestCase):
         created = self._create({"name": "Site", "url": "https://example.com"}).json()
         with (
             patch("monitors.services.httpx.Client", FakeClient),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             call_command("run_checks")
         monitor = Monitor.objects.get(pk=created["id"])

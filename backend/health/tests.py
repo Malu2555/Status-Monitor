@@ -1,6 +1,11 @@
+from datetime import timedelta
 from unittest import mock
 
+from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from core.telemetry import SCHEDULER_HEARTBEAT_KEY
 
 
 class HealthEndpointTests(TestCase):
@@ -46,3 +51,22 @@ class HealthEndpointTests(TestCase):
         self.assertEqual(body["db"], "err")
         self.assertNotIn("details", body)
         self.assertNotIn("secret-host", response.content.decode())
+
+    def test_health_reports_ok_scheduler(self):
+        cache.set(SCHEDULER_HEARTBEAT_KEY, timezone.now().isoformat(), 60)
+        body = self.get().json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["scheduler"], "ok")
+
+    def test_health_reports_unknown_scheduler(self):
+        cache.delete(SCHEDULER_HEARTBEAT_KEY)
+        body = self.get().json()
+        self.assertEqual(body["scheduler"], "unknown")
+
+    def test_health_reports_stale_scheduler(self):
+        cache.set(SCHEDULER_HEARTBEAT_KEY, (timezone.now() - timedelta(minutes=30)).isoformat(), 60)
+        with self.assertLogs("health", level="WARNING"):
+            body = self.get().json()
+        self.assertTrue(body["scheduler"].startswith("stale"))
+        # Diagnostic only — the probe itself stays healthy.
+        self.assertEqual(body["status"], "ok")

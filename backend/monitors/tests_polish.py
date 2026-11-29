@@ -1,17 +1,35 @@
 """Product-polish tests: incidents, maintenance windows, list pagination."""
 
+import socket
 from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from django.test import TestCase
 from django.utils import timezone
 
 from accounts.models import User
 from accounts.services import create_access_token
+from core.net import PinnedTarget
 from notifications.models import MonitorNotificationChannel, NotificationDelivery
 
 from .models import Incident, MaintenanceWindow, Monitor
+
+
+def fake_pinned_target(url: str) -> PinnedTarget:
+    """Hermetic stand-in for ``resolve_pinned_target`` (no DNS, same host)."""
+    parts = urlsplit(url)
+    https = parts.scheme == "https"
+    host = parts.hostname or "example.com"
+    return PinnedTarget(
+        url=url,
+        host=host,
+        port=parts.port or (443 if https else 80),
+        ip=host,
+        family=socket.AF_INET,
+        https=https,
+    )
 
 
 class FakeResponse:
@@ -30,7 +48,7 @@ class FakeClient:
     def __exit__(self, *args, **kwargs):
         pass
 
-    def get(self, url, headers=None):
+    def get(self, url, headers=None, **kwargs):
         return FakeResponse(self.status_code)
 
 
@@ -53,7 +71,7 @@ class IncidentTests(TestCase):
     def _check(self, status_code):
         with (
             patch("monitors.services.httpx.Client", lambda **kw: FakeClient(status_code)),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             return self.run_check(self.monitor)
 

@@ -1,18 +1,36 @@
 """Tests for keyword, domain-expiry and broken-link monitoring."""
 
 import json
+import socket
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from django.core.management import call_command
 from django.test import TestCase
 
 from accounts.models import User
 from accounts.services import create_access_token
+from core.net import PinnedTarget
 from monitors.crawling import crawl_monitor
 from monitors.models import BrokenLink, Check, CrawlRun, DomainRegistration, Monitor
 from monitors.services import check_domain, normalize_domain, run_check
 from notifications.models import MonitorNotificationChannel, NotificationDelivery
+
+
+def fake_pinned_target(url: str) -> PinnedTarget:
+    """Hermetic stand-in for ``resolve_pinned_target`` (no DNS, same host)."""
+    parts = urlsplit(url)
+    https = parts.scheme == "https"
+    host = parts.hostname or "example.com"
+    return PinnedTarget(
+        url=url,
+        host=host,
+        port=parts.port or (443 if https else 80),
+        ip=host,
+        family=socket.AF_INET,
+        https=https,
+    )
 
 
 class TextResponse:
@@ -36,7 +54,7 @@ class KeywordClient:
     def __exit__(self, *args, **kwargs):
         pass
 
-    def get(self, url, headers=None):
+    def get(self, url, headers=None, **kwargs):
         return TextResponse(self.status_code, self.text)
 
 
@@ -126,7 +144,7 @@ class KeywordMonitorTests(CoreFeatureTestBase):
         KeywordClient.text = "Big sale — add to cart now!"
         with (
             patch("monitors.services.httpx.Client", KeywordClient),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             result = run_check(monitor)
         self.assertTrue(result["is_up"])
@@ -139,7 +157,7 @@ class KeywordMonitorTests(CoreFeatureTestBase):
         KeywordClient.text = "Product is unavailable"
         with (
             patch("monitors.services.httpx.Client", KeywordClient),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             result = run_check(monitor)
         self.assertFalse(result["is_up"])
@@ -152,7 +170,7 @@ class KeywordMonitorTests(CoreFeatureTestBase):
         KeywordClient.text = "Out of stock"
         with (
             patch("monitors.services.httpx.Client", KeywordClient),
-            patch("monitors.services.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.services.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             result = run_check(monitor)
         self.assertFalse(result["is_up"])
@@ -229,7 +247,7 @@ class CrawlClient:
     def close(self):
         pass
 
-    def get(self, url, headers=None):
+    def get(self, url, headers=None, **kwargs):
         if url.endswith("/robots.txt"):
             return CrawlResponse(404, "", "text/plain")
         if url.endswith("/bad"):
@@ -241,7 +259,7 @@ class CrawlClient:
             )
         return CrawlResponse(200, "<html><body>fine</body></html>")
 
-    def head(self, url, headers=None):
+    def head(self, url, headers=None, **kwargs):
         if url.endswith("/bad"):
             return CrawlResponse(self.bad_status, "", "text/plain")
         return CrawlResponse(200, "", "text/plain")
@@ -252,6 +270,7 @@ class BrokenLinkCrawlTests(CoreFeatureTestBase):
         with (
             patch("monitors.crawling.httpx.Client", CrawlClient),
             patch("monitors.crawling.validate_target_url", side_effect=lambda url: url),
+            patch("monitors.crawling.resolve_pinned_target", side_effect=fake_pinned_target),
         ):
             return crawl_monitor(monitor, max_seconds=5)
 

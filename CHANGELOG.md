@@ -26,6 +26,13 @@ versioning once tagged.
   cards backed by a generated 1200×630 `og.png`, JSON-LD, and `robots.txt` +
   `sitemap.xml` generated from `VITE_SITE_URL` by `scripts/gen-seo.mjs` in
   `prebuild`.
+- Public status pages now show a color-coded overall banner (green / amber /
+  red), current incidents, scheduled maintenance, 7- and 30-day uptime with a
+  daily history strip, and recent resolved incidents. The free `/status` feed
+  and branded `/p/<slug>` pages share one payload (`overall`, `active_incidents`,
+  `past_incidents`, `maintenance`, per-monitor `uptime_7d` / `uptime_30d` /
+  `uptime_30d_series`); daily buckets are aggregated in SQL so each public
+  request stays a handful of queries instead of loading raw checks.
 
 ### Changed
 - Admin job triggers now require superuser; staff retains moderation API access.
@@ -68,7 +75,25 @@ versioning once tagged.
   loses a cross-tab rotation race now waits for the winner's rotated cookie and
   retries once (401/403) before the session is cleared, and the backend no
   longer deletes the browser's cookies when it rejects an already-rotated token
-  or a raced CSRF header — that deletion was what logged every tab out.
+  or a raced CSRF header — that deletion was what logged every tab out. The
+  public navbar also switches to the app navigation for authenticated users on
+  public routes again, so a logged-in visitor is never stranded on the landing
+  page without a way back to the dashboard.
+- Scheduler resilience: the container runs `run_scheduler` under a restart
+  watchdog (a crashed loop used to stop every check silently), each pass drops
+  stale DB connections, and every pass writes a heartbeat that `/api/health`
+  reports as `scheduler: ok | stale <n>m | unknown`.
+- `run_checks` now probes concurrently (8 workers on PostgreSQL, 1 on SQLite
+  where only a single writer is allowed) so a slow or timing-out target can no
+  longer stretch one pass past the cron minute.
+- SSRF hardening: user-supplied URLs are resolved exactly once and the
+  connection is pinned to the validated IP with the original Host header and
+  TLS SNI restored, closing the DNS-rebinding gap between validation and
+  connect time (monitor probes, TLS-expiry checks, link crawls and notification
+  webhooks).
+- The public status pages tolerate frontend/backend version skew: the feed
+  normalizer accepts both the legacy array and the richer object payload, so a
+  staggered Vercel/Render deploy can never blank `/status` or `/p/<slug>`.
 - Frontend dependency audit is clean again: `@vue/test-utils` was bumped to 2.6.0 and
   npm `overrides` move `js-beautify`'s `glob` (14.0.6) and `editorconfig` (4.0.1) off
   the vulnerable `minimatch@9`/10 chain, so `minimatch` resolves to 11.0.9 and

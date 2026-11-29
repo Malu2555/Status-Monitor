@@ -32,6 +32,7 @@ from .models import (
     StatusPage,
 )
 from .schemas import (
+    ActiveIncidentOut,
     BrokenLinkOut,
     BucketOut,
     CrawlReportOut,
@@ -45,7 +46,9 @@ from .schemas import (
     MonitorOut,
     MonitorUpdateIn,
     OverviewOut,
+    PastIncidentOut,
     PostmortemOut,
+    PublicFeedOut,
     PublicMonitorDetailOut,
     PublicMonitorOut,
     RegionOut,
@@ -55,10 +58,15 @@ from .schemas import (
     UptimeBucketOut,
 )
 from .services import (
+    active_incidents,
+    active_maintenance,
     bulk_uptime,
+    bulk_uptime_series,
     draft_postmortem,
     normalize_domain,
+    overall_status,
     overview,
+    past_incidents,
     record_heartbeat_ping,
     regional_statuses,
     uptime_buckets,
@@ -678,29 +686,77 @@ def incident_postmortem(request, monitor_id: int, incident_id: int):
 # --------------------------------------------------------------------------
 # Public feed (no auth; anyone can read)
 # --------------------------------------------------------------------------
+def _public_monitor_out(
+    monitor,
+    uptime_24: dict,
+    uptime_7: dict,
+    uptime_30: dict,
+    series: dict | None = None,
+) -> PublicMonitorOut:
+    """One public monitor card (percentages + optional daily history strip)."""
+    return PublicMonitorOut(
+        id=monitor.pk,
+        name=monitor.name,
+        url=monitor.url,
+        kind=monitor.kind,
+        last_status=monitor.last_status,
+        last_status_code=monitor.last_status_code,
+        last_response_ms=monitor.last_response_ms,
+        last_checked_at=monitor.last_checked_at,
+        uptime_24h=uptime_24.get(monitor.pk),
+        uptime_7d=uptime_7.get(monitor.pk),
+        uptime_30d=uptime_30.get(monitor.pk),
+        uptime_30d_series=[BucketOut(**bucket) for bucket in (series or {}).get(monitor.pk, [])],
+    )
+
+
+def _active_incident_out(incident) -> ActiveIncidentOut:
+    return ActiveIncidentOut(
+        monitor_id=incident.monitor_id,
+        monitor_name=incident.monitor.name,
+        started_at=incident.started_at,
+        checks_down=incident.checks_down,
+        postmortem=incident.postmortem,
+    )
+
+
+def _past_incident_out(incident) -> PastIncidentOut:
+    return PastIncidentOut(
+        monitor_id=incident.monitor_id,
+        monitor_name=incident.monitor.name,
+        started_at=incident.started_at,
+        ended_at=incident.ended_at,
+        checks_down=incident.checks_down,
+        postmortem=incident.postmortem,
+    )
+
+
+def _public_page_payload(monitors, *, include_series: bool = False) -> dict:
+    """Shared banner/incident/maintenance data for both public surfaces."""
+    ids = [monitor.pk for monitor in monitors]
+    uptime_24 = bulk_uptime(ids, hours=24)
+    uptime_7 = bulk_uptime(ids, hours=168)
+    uptime_30 = bulk_uptime(ids, hours=720)
+    series = bulk_uptime_series(ids, hours=720) if include_series else {}
+    return {
+        "overall": overall_status(monitors),
+        "monitors": [_public_monitor_out(monitor, uptime_24, uptime_7, uptime_30, series) for monitor in monitors],
+        "active_incidents": [_active_incident_out(incident) for incident in active_incidents(monitors)],
+        "past_incidents": [_past_incident_out(incident) for incident in past_incidents(monitors)],
+        "maintenance": [_window_out(window.monitor, window) for window in active_maintenance(monitors)],
+    }
+
+
 @public_router.get(
     "/monitors",
-    response=list[PublicMonitorOut],
+    response=PublicFeedOut,
     throttle=[PublicAnonThrottle("60/m")],
     url_name="public_monitors",
 )
 def public_monitors(request):
+    """The free public feed: overall banner, monitor cards, incidents, maintenance."""
     monitors = list(Monitor.objects.filter(is_active=True, is_public=True))
-    uptime = bulk_uptime([monitor.pk for monitor in monitors])
-    return [
-        PublicMonitorOut(
-            id=monitor.pk,
-            name=monitor.name,
-            url=monitor.url,
-            kind=monitor.kind,
-            last_status=monitor.last_status,
-            last_status_code=monitor.last_status_code,
-            last_response_ms=monitor.last_response_ms,
-            last_checked_at=monitor.last_checked_at,
-            uptime_24h=uptime.get(monitor.pk),
-        )
-        for monitor in monitors
-    ]
+    return PublicFeedOut(**_public_page_payload(monitors, include_series=True))
 
 
 @public_router.get(
@@ -789,26 +845,12 @@ def public_statuspage(request, slug: str):
     if page is None:
         raise HttpError(404, "Status page not found.")
     monitors = list(page.monitors.filter(is_active=True))
-    uptime = bulk_uptime([monitor.pk for monitor in monitors])
     return StatusPageOut(
         slug=page.slug,
         title=page.title,
         description=page.description,
         theme_color=page.theme_color,
-        monitors=[
-            PublicMonitorOut(
-                id=monitor.pk,
-                name=monitor.name,
-                url=monitor.url,
-                kind=monitor.kind,
-                last_status=monitor.last_status,
-                last_status_code=monitor.last_status_code,
-                last_response_ms=monitor.last_response_ms,
-                last_checked_at=monitor.last_checked_at,
-                uptime_24h=uptime.get(monitor.pk),
-            )
-            for monitor in monitors
-        ],
+        **_public_page_payload(monitors, include_series=True),
     )
 
 

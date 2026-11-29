@@ -27,11 +27,39 @@ export const listIncidents = (id, limit = 20, offset = 0) =>
   apiFetch(`/monitors/${id}/incidents?limit=${limit}&offset=${offset}`)
 
 // Public, unauthenticated
-export const publicMonitors = () => apiFetch('/public/monitors', { auth: false })
+//
+// The public feed used to be a bare array; newer backends return
+// { overall, monitors, active_incidents, past_incidents, maintenance }.
+// Frontend and backend deploy independently (Vercel vs Render), so normalize
+// both shapes — a brief version skew must never blank the public pages.
+function normalizeFeed(payload) {
+  if (Array.isArray(payload)) {
+    return {
+      overall: 'unknown',
+      monitors: payload,
+      active_incidents: [],
+      past_incidents: [],
+      maintenance: [],
+    }
+  }
+  return {
+    ...payload,
+    overall: payload?.overall || 'unknown',
+    monitors: Array.isArray(payload?.monitors) ? payload.monitors : [],
+    active_incidents: Array.isArray(payload?.active_incidents) ? payload.active_incidents : [],
+    past_incidents: Array.isArray(payload?.past_incidents) ? payload.past_incidents : [],
+    maintenance: Array.isArray(payload?.maintenance) ? payload.maintenance : [],
+  }
+}
+
+export const publicMonitors = async () => normalizeFeed(await apiFetch('/public/monitors', { auth: false }))
 
 export const publicMonitorDetail = (id) => apiFetch(`/public/monitors/${id}`, { auth: false })
 
-export const publicStatusPage = (slug) => apiFetch(`/public/statuspages/${slug}`, { auth: false })
+export const publicStatusPage = async (slug) => {
+  const payload = await apiFetch(`/public/statuspages/${slug}`, { auth: false })
+  return { slug, title: '', description: '', theme_color: '', ...normalizeFeed(payload) }
+}
 
 export const monitorDomain = (id) => apiFetch(`/monitors/${id}/domain`)
 

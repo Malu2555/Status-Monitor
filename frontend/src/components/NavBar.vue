@@ -16,7 +16,11 @@ const headerRef = ref(null)
 const toggleRef = ref(null)
 const menuRef = ref(null)
 
-const isAppMode = computed(() => Boolean(route.meta.requiresAuth))
+// The app navigation shows inside the authenticated shell AND on any public
+// page (landing, /status, /p/<slug>) once the session is restored — otherwise a
+// logged-in user opening a public page in a new tab is stranded there with the
+// marketing navbar and no way back to the dashboard.
+const isAppMode = computed(() => Boolean(route.meta.requiresAuth) || auth.isAuthenticated)
 const themeIcon = computed(() =>
   preference.value === 'system' ? 'monitor' : resolved.value === 'dark' ? 'moon' : 'sun',
 )

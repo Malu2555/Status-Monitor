@@ -339,6 +339,22 @@
   border-color: var(--color-warn-border);
   color: var(--color-warn-text);
 }
+/* Green / amber / red states for the public status banner. */
+.status-summary.is-degraded {
+  background: var(--color-warn-soft);
+  border-color: var(--color-warn-border);
+  color: var(--color-warn-text);
+}
+.status-summary.is-down {
+  background: var(--color-down-soft);
+  border-color: var(--color-danger-border);
+  color: var(--color-down);
+}
+.status-summary.is-unknown {
+  background: var(--color-surface-alt);
+  border-color: var(--color-border);
+  color: var(--color-muted);
+}
 .status-summary-icon { display: inline-flex; }
 .status-summary-meta {
   margin-left: auto;
@@ -346,6 +362,24 @@
   font-weight: 500;
   opacity: 0.8;
 }
+.maintenance-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-warn-border);
+  background: var(--color-warn-soft);
+  color: var(--color-warn-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* ---------- public incident lists ---------- */
+.incident-section { margin-top: var(--space-8); }
+.incident-list { display: grid; gap: var(--space-3); }
+.incident-card { border-left: 4px solid var(--color-down); }
+.incident-card.is-resolved { border-left-color: var(--color-up); }
+.incident-card__postmortem { white-space: pre-line; color: var(--color-text); }
 @media (max-width: 480px) {
   .status-summary { padding: var(--space-3) var(--space-4); }
   .status-summary-meta { margin-left: 0; width: 100%; }

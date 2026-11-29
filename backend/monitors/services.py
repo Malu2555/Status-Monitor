@@ -12,9 +12,14 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from django.conf import settings
 from django.db.models import Count, F, Q
+from django.db.models.functions import TruncDay
 from django.utils import timezone
 
-from core.net import validate_target_url
+from core.net import (  # noqa: F401 — re-exported for api/crawling
+    pinned_request_parts,
+    resolve_pinned_target,
+    validate_target_url,
+)
 
 from .models import (
     BrokenLink,
@@ -123,8 +128,9 @@ def run_check(monitor: Monitor, region: str | None = None) -> dict:
     """Probe one HTTP or keyword monitor and persist the result.
 
     Redirects are followed manually (max CHECK_MAX_REDIRECTS) with full SSRF
-    re-validation on every hop. ``region`` stamps the probe so multiple runners
-    can report independently.
+    re-validation on every hop, and each hop is pinned to its validated address
+    so DNS rebinding cannot redirect the probe into private space. ``region``
+    stamps the probe so multiple runners can report independently.
     """
     region = region or settings.REGION_NAME
     started = time.monotonic()
@@ -137,8 +143,12 @@ def run_check(monitor: Monitor, region: str | None = None) -> dict:
         with httpx.Client(timeout=settings.CHECK_TIMEOUT_SECONDS, follow_redirects=False) as client:
             current = monitor.url
             for _ in range(settings.CHECK_MAX_REDIRECTS + 1):
-                current = validate_target_url(current)
-                response = client.get(current, headers={"User-Agent": "StatusMonitor/1.0", "Accept": "*/*"})
+                target = resolve_pinned_target(current)
+                current = target.url
+                pinned_url, request_headers, extensions = pinned_request_parts(
+                    target, {"User-Agent": "StatusMonitor/1.0", "Accept": "*/*"}
+                )
+                response = client.get(pinned_url, headers=request_headers, extensions=extensions)
                 if response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if location:
@@ -243,6 +253,85 @@ def bulk_uptime(monitor_ids: list[int], hours: int = 24) -> dict:
     return {row["monitor_id"]: (round(row["up"] / row["total"] * 100, 2) if row["total"] else None) for row in rows}
 
 
+def bulk_uptime_series(monitor_ids: list[int], hours: int = 720) -> dict:
+    """{monitor_id: [{bucket, up_ratio, samples}]} — daily buckets, one query.
+
+    Powers the 30-day history strip on public status pages without loading raw
+    checks into Python: the aggregation happens in the database.
+    """
+    if not monitor_ids:
+        return {}
+    cutoff = timezone.now() - timedelta(hours=hours)
+    rows = (
+        Check.objects.filter(monitor_id__in=monitor_ids, checked_at__gte=cutoff)
+        .annotate(day=TruncDay("checked_at"))
+        .values("monitor_id", "day")
+        .annotate(total=Count("id"), up=Count("id", filter=Q(is_up=True)))
+        .order_by("monitor_id", "day")
+    )
+    series: dict = {}
+    for row in rows:
+        series.setdefault(row["monitor_id"], []).append(
+            {
+                "bucket": row["day"].isoformat(),
+                "up_ratio": round(row["up"] / row["total"], 3) if row["total"] else 0.0,
+                "samples": row["total"],
+            }
+        )
+    return series
+
+
+def overall_status(monitors: list[Monitor]) -> str:
+    """Page-level health derived from the monitors a public page publishes.
+
+    ``down`` = at least one monitor is down; ``unknown`` = no monitors or all
+    still awaiting their first checks; ``degraded`` = no downs but at least one
+    monitor pending; ``up`` = every published monitor is up.
+    """
+    statuses = [monitor.last_status for monitor in monitors]
+    if "down" in statuses:
+        return "down"
+    if not statuses or all(status != Monitor.Status.UP for status in statuses):
+        return "unknown"
+    if any(status != Monitor.Status.UP for status in statuses):
+        return "degraded"
+    return "up"
+
+
+def active_incidents(monitors: list[Monitor], limit: int = 5) -> list[Incident]:
+    """Ongoing incidents across ``monitors``, newest first."""
+    if not monitors:
+        return []
+    return list(
+        Incident.objects.filter(monitor__in=monitors, ended_at=None)
+        .select_related("monitor")
+        .order_by("-started_at")[:limit]
+    )
+
+
+def past_incidents(monitors: list[Monitor], limit: int = 5) -> list[Incident]:
+    """Most recently resolved incidents across ``monitors``."""
+    if not monitors:
+        return []
+    return list(
+        Incident.objects.filter(monitor__in=monitors, ended_at__isnull=False)
+        .select_related("monitor")
+        .order_by("-started_at")[:limit]
+    )
+
+
+def active_maintenance(monitors: list[Monitor]) -> list[MaintenanceWindow]:
+    """Maintenance windows covering ``monitors`` right now, soonest end first."""
+    if not monitors:
+        return []
+    now = timezone.now()
+    return list(
+        MaintenanceWindow.objects.filter(monitor__in=monitors, starts_at__lte=now, ends_at__gte=now)
+        .select_related("monitor")
+        .order_by("ends_at")
+    )
+
+
 def uptime_buckets(monitor: Monitor, hours: int = 24, bucket_hours: int = 1) -> list[dict]:
     """Contiguous per-bucket uptime + latency series for the detail-page graph.
 
@@ -260,9 +349,7 @@ def uptime_buckets(monitor: Monitor, hours: int = 24, bucket_hours: int = 1) -> 
     start = now - span
 
     agg: dict = {}
-    checks = Check.objects.filter(monitor=monitor, checked_at__gte=start).only(
-        "checked_at", "is_up", "response_ms"
-    )
+    checks = Check.objects.filter(monitor=monitor, checked_at__gte=start).only("checked_at", "is_up", "response_ms")
     for check in checks:
         bucket = check.checked_at.replace(minute=0, second=0, microsecond=0)
         if bucket_hours > 1:
@@ -284,9 +371,7 @@ def uptime_buckets(monitor: Monitor, hours: int = 24, bucket_hours: int = 1) -> 
             {
                 "bucket": cursor.isoformat(),
                 "up_ratio": round(entry["up"] / samples, 3) if entry and samples else 0.0,
-                "response_avg_ms": (
-                    round(entry["ms_sum"] / entry["ms_n"]) if entry and entry["ms_n"] else None
-                ),
+                "response_avg_ms": (round(entry["ms_sum"] / entry["ms_n"]) if entry and entry["ms_n"] else None),
                 "samples": samples,
             }
         )
@@ -456,14 +541,9 @@ def record_domain_result(monitor: Monitor, result: dict, region: str | None = No
 # --------------------------------------------------------------------------
 # TLS certificate expiry monitoring
 # --------------------------------------------------------------------------
-def _host_port(url: str) -> tuple[str, int]:
-    parsed = urlparse(url)
-    if parsed.scheme != "https":
+def _require_https(url: str) -> None:
+    if urlparse(url).scheme != "https":
         raise ValueError("TLS checks require an https:// URL.")
-    host = (parsed.hostname or "").strip("[]")
-    if not host:
-        raise ValueError("The URL must include a hostname.")
-    return host, parsed.port or 443
 
 
 def _cert_name(name) -> str:
@@ -485,19 +565,20 @@ def _cert_time(value) -> datetime | None:
 def check_ssl(monitor: Monitor) -> dict:
     """Fetch the TLS certificate for an https monitor and persist its expiry.
 
-    Reuses the SSRF guard from ``validate_target_url`` so we never connect to
-    private address space.
+    The URL is validated and resolved once, then the socket connects to the
+    pinned address while SNI/certificate validation stays on the hostname — so
+    a rebinding DNS answer cannot point the TLS probe at private space.
     """
-    validate_target_url(monitor.url)
-    host, port = _host_port(monitor.url)
+    _require_https(monitor.url)
+    target = resolve_pinned_target(monitor.url)
     subject = issuer = ""
     not_before = not_after = None
     days_remaining = None
     error = ""
     try:
         context = ssl.create_default_context()
-        with socket.create_connection((host, port), timeout=settings.CHECK_TIMEOUT_SECONDS) as raw:
-            with context.wrap_socket(raw, server_hostname=host) as tls:
+        with socket.create_connection((target.ip, target.port), timeout=settings.CHECK_TIMEOUT_SECONDS) as raw:
+            with context.wrap_socket(raw, server_hostname=target.host) as tls:
                 cert = tls.getpeercert() or {}
         subject = _cert_name(cert.get("subject"))
         issuer = _cert_name(cert.get("issuer"))
@@ -657,9 +738,7 @@ def overview(user) -> dict:
 
     ssl_map = {
         row["monitor_id"]: row["days_remaining"]
-        for row in SslCertificate.objects.filter(monitor_id__in=ids).values(
-            "monitor_id", "days_remaining"
-        )
+        for row in SslCertificate.objects.filter(monitor_id__in=ids).values("monitor_id", "days_remaining")
     }
     broken_map = {
         row["monitor_id"]: row["count"]

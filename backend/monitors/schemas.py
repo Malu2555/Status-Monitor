@@ -61,11 +61,13 @@ class PublicMonitorOut(Schema):
     last_response_ms: int | None = None
     last_checked_at: datetime | None = None
     uptime_24h: float | None = None
+    uptime_7d: float | None = None
+    uptime_30d: float | None = None
+    # Daily uptime buckets for the public history strip (public pages only).
+    uptime_30d_series: list["BucketOut"] = []
 
 
 class PublicMonitorDetailOut(PublicMonitorOut):
-    uptime_7d: float | None = None
-    uptime_30d: float | None = None
     incidents: list["IncidentOut"] = []
     series: list["BucketOut"] = []
     regions: list["RegionOut"] = []
@@ -77,6 +79,23 @@ class IncidentOut(Schema):
     ended_at: datetime | None = None
     checks_down: int
     last_status_code: int | None = None
+    postmortem: str = ""
+
+
+class ActiveIncidentOut(Schema):
+    monitor_id: int
+    monitor_name: str
+    started_at: datetime
+    checks_down: int
+    postmortem: str = ""
+
+
+class PastIncidentOut(Schema):
+    monitor_id: int
+    monitor_name: str
+    started_at: datetime
+    ended_at: datetime
+    checks_down: int
     postmortem: str = ""
 
 
@@ -197,7 +216,21 @@ class StatusPageOut(Schema):
     title: str
     description: str
     theme_color: str
+    overall: str = "unknown"
     monitors: list[PublicMonitorOut] = []
+    active_incidents: list[ActiveIncidentOut] = []
+    past_incidents: list[PastIncidentOut] = []
+    maintenance: list[MaintenanceOut] = []
+
+
+class PublicFeedOut(Schema):
+    """The free public status feed: aggregate banner + monitors + incidents."""
+
+    overall: str = "unknown"
+    monitors: list[PublicMonitorOut] = []
+    active_incidents: list[ActiveIncidentOut] = []
+    past_incidents: list[PastIncidentOut] = []
+    maintenance: list[MaintenanceOut] = []
 
 
 class HeartbeatOut(Schema):

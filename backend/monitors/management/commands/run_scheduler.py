@@ -15,7 +15,10 @@ from io import StringIO
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
+from django.db import close_old_connections
 from django.utils import timezone
+
+from core.telemetry import SCHEDULER_HEARTBEAT_KEY
 
 logger = logging.getLogger("monitors")
 
@@ -58,8 +61,12 @@ class Command(BaseCommand):
         )
         try:
             while True:
+                # Long-lived process: drop stale DB connections between passes
+                # (managed Postgres drops idle ones; the next query reconnects).
+                close_old_connections()
                 self._run(minute_jobs, "minute")
                 self._run_daily(daily_jobs, force=options["all"])
+                cache.set(SCHEDULER_HEARTBEAT_KEY, timezone.now().isoformat(), 6 * 60 * 60)
                 if options["once"]:
                     break
                 time.sleep(interval)

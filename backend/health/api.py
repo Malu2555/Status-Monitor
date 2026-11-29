@@ -8,7 +8,7 @@ freely — this is intentionally separate from the public status feed.
 
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.core.cache import caches
@@ -16,9 +16,14 @@ from django.db import connection
 from django.http import HttpResponse
 from ninja import Router
 
+from core.telemetry import SCHEDULER_HEARTBEAT_KEY
+
 logger = logging.getLogger("health")
 
 router = Router(auth=None)
+
+#: A pass older than this (interval 60s + slack) means the loop is not running.
+SCHEDULER_STALE_AFTER = timedelta(minutes=5)
 
 
 def _first_error_line(exc: Exception) -> str:
@@ -47,6 +52,31 @@ def _cache_ok() -> tuple[bool, str]:
         return False, f"{type(exc).__name__}: {_first_error_line(exc)}"
 
 
+def _scheduler_state() -> str:
+    """Age of the scheduler's last pass — diagnostic, never fails the probe.
+
+    A stale value means the background loop died; the container either restarts
+    it (watchdog) or the instance should be recycled. Reporting it here keeps
+    the failure visible in the health payload and the logs.
+    """
+    try:
+        last = caches["default"].get(SCHEDULER_HEARTBEAT_KEY)
+    except Exception:
+        return "unknown"
+    if not last:
+        return "unknown"
+    try:
+        last_at = datetime.fromisoformat(str(last))
+    except (TypeError, ValueError):
+        return "unknown"
+    age = datetime.now(UTC) - last_at
+    if age <= SCHEDULER_STALE_AFTER:
+        return "ok"
+    minutes = int(age.total_seconds() // 60)
+    logger.warning("scheduler heartbeat is stale: last pass %s minute(s) ago", minutes)
+    return f"stale {minutes}m"
+
+
 @router.get("/health", auth=None, throttle=[], url_name="health")
 def health(request):
     db_ok, db_detail = _database_ok()
@@ -55,6 +85,7 @@ def health(request):
     body: dict = {
         "db": "ok" if db_ok else "err",
         "cache": "ok" if cache_ok else "err",
+        "scheduler": _scheduler_state(),
         "status": "ok" if healthy else "degraded",
         "ts": datetime.now(UTC).isoformat(),
     }
