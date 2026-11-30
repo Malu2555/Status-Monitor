@@ -305,14 +305,14 @@ def create_checkout_session(user, plan: str) -> str:
     if not product_id:
         raise ValueError("Polar product for this plan is not configured.")
     body = {
-        "product_id": product_id,
+        "product_id": [product_id],
         "success_url": _frontend_url("/dashboard?billing=success"),
         "customer_email": user.email,
         "metadata": {"user_id": str(user.pk), "plan": plan},
         "customer_metadata": {"user_id": str(user.pk)},
         "allow_discount_codes": True,
     }
-    data = _post_polar("/checkout-sessions", body)
+    data = _post_polar("/checkout/", body)
     url = data.get("url")
     if not url:
         logger.error("polar checkout returned no url: keys=%s", sorted(data))
@@ -326,9 +326,14 @@ def create_portal_session(user) -> str:
     _assert_production_base()
     if not user.polar_customer_id:
         raise ValueError("No active subscription — subscribe first.")
-    data = _post_polar("/customer-sessions", {"customer_id": user.polar_customer_id})
+    body = {
+        "customer_id": user.polar_customer_id,
+        "return_url": _frontend_url("/dashboard?billing=portal"),
+    }
+    data = _post_polar("/customer-sessions", body)
     url = data.get("customer_portal_url")
     if not url:
+        logger.error("polar customer session returned no portal URL: keys=%s", sorted(data))
         raise ValueError("Polar did not return a customer portal URL.")
     return url
 
