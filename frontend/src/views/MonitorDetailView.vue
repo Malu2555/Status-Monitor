@@ -304,7 +304,7 @@ watch(range, loadBuckets)
               <UptimeLatencyChart :buckets="buckets" :height="160" />
             </div>
             <div class="mt-3">
-              <UptimeBars :buckets="buckets" />
+              <UptimeBars :buckets="buckets" legend />
             </div>
             <p v-if="regions.length" class="text-xs text-muted mt-3">
               Monitored from:

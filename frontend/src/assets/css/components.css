@@ -376,6 +376,30 @@
   font-weight: 600;
 }
 
+/* ---------- status page manager cards ---------- */
+.statuspage-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.statuspage-card__title { flex: 1 1 12rem; min-width: 0; }
+.statuspage-card__title h3 { overflow-wrap: anywhere; }
+.statuspage-card__state { flex: none; font-size: var(--text-xs); }
+.statuspage-card__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+/* Phones: three equal-width buttons instead of a ragged right-aligned row. */
+@media (max-width: 480px) {
+  .statuspage-card__actions { justify-content: stretch; }
+  .statuspage-card__actions > * { flex: 1 1 0; text-align: center; }
+}
+
 /* ---------- public incident lists ---------- */
 .incident-section { margin-top: var(--space-8); }
 .incident-list { display: grid; gap: var(--space-3); }
@@ -903,6 +927,22 @@ button.monitor-row__url {
 .uptime-bars__bar.is-up { background: var(--color-up); }
 .uptime-bars__bar.is-warn { background: var(--color-warn); }
 .uptime-bars__bar.is-down { background: var(--color-down); }
+/* Hollow bar: no checks ran in this interval (paused / not yet created / app down). */
+.uptime-bars__bar.is-empty { background: transparent; border: 1px dashed var(--color-border); }
+.uptime-bars__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.uptime-bars__legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.uptime-bars__legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.uptime-bars__legend i.is-up { background: var(--color-up); }
+.uptime-bars__legend i.is-warn { background: var(--color-warn); }
+.uptime-bars__legend i.is-down { background: var(--color-down); }
+.uptime-bars__legend i.is-empty { background: transparent; border: 1px dashed var(--color-border); }
 
 @media (max-width: 860px) {
   .monitor-layout { grid-template-columns: minmax(0, 1fr); }

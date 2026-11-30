@@ -85,7 +85,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <StatusBadge :status="m.last_status" />
           </div>
           <div v-if="m.uptime_30d_series && m.uptime_30d_series.length" class="mt-3">
-            <UptimeBars :buckets="padDailySeries(m.uptime_30d_series)" />
+            <UptimeBars :buckets="padDailySeries(m.uptime_30d_series)" legend />
             <p class="text-xs text-muted mt-1">Uptime over the last 30 days, one bar per day</p>
           </div>
           <div class="flex justify-between text-xs text-muted mt-3 flex-wrap gap-2">

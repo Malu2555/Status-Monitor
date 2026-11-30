@@ -98,6 +98,17 @@ versioning once tagged.
   (TTL recovery + storage-unavailable fallback), so two tabs can no longer race
   the single-use refresh token and randomly sign each other out; the race retry
   also waits longer for the rotated cookie to appear.
+- Uptime strips now color-code the "no checks" case as a hollow bar with a
+  tooltip ("No checks were made in this interval") and an Up / Partial / Down /
+  No checks legend, so an interval without probes can never be mistaken for an
+  outage. Applies to the monitor detail chart and the public 30-day strips.
+- The status-page manager cards no longer misalign on phones: the header wraps,
+  and the View / Edit / Delete row stretches into three equal-width buttons
+  below 480px.
+- The SMTP timeout default is now 20s (was 10s) — `EMAIL_TIMEOUT` still
+  overrides it — and `render.env.example` documents the Brevo-correct setup
+  (smtp-relay.brevo.com:587 + STARTTLS, the SMTP key rather than the API key,
+  and the DMARC-safe verified From address).
 - Scheduler resilience: the container runs `run_scheduler` under a restart
   watchdog (a crashed loop used to stop every check silently), each pass drops
   stale DB connections, and every pass writes a heartbeat that `/api/health`

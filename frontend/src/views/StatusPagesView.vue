@@ -179,17 +179,17 @@ onMounted(load)
       No status pages yet — create one to publish a branded page.
     </div>
     <div v-else class="monitor-grid mt-6">
-      <article v-for="p in pages" :key="p.id" class="card">
-        <div class="flex justify-between items-start gap-2">
-          <div class="flex-1 truncate">
-            <h3 class="font-semibold truncate" :style="{ color: p.theme_color }">{{ p.title }}</h3>
+      <article v-for="p in pages" :key="p.id" class="card statuspage-card">
+        <div class="statuspage-card__head">
+          <div class="statuspage-card__title">
+            <h3 class="font-semibold" :style="{ color: p.theme_color }">{{ p.title }}</h3>
             <p class="text-xs text-muted">/p/{{ p.slug }} · {{ p.monitor_ids.length }} monitor(s)</p>
           </div>
-          <span class="text-xs" :class="p.is_public && p.is_active ? 'text-up' : 'text-muted'">
+          <span class="statuspage-card__state" :class="p.is_public && p.is_active ? 'text-up' : 'text-muted'">
             {{ p.is_public && p.is_active ? 'Public' : 'Hidden' }}
           </span>
         </div>
-        <div class="flex justify-end gap-2 mt-3 flex-wrap">
+        <div class="statuspage-card__actions">
           <router-link :to="'/p/' + p.slug" class="btn btn-ghost btn-sm">View</router-link>
           <button class="btn btn-ghost btn-sm" @click="openEdit(p)">Edit</button>
           <button class="btn btn-danger btn-sm" @click="remove(p)">Delete</button>
