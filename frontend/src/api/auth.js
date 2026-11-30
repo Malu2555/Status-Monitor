@@ -15,6 +15,9 @@ export const me = () => apiFetch('/auth/me')
 export const verifyEmail = (token) =>
   apiFetch('/auth/verify-email', { method: 'POST', body: { token }, auth: false })
 
+// Re-sends the verification email (checkout requires a verified address).
+export const resendVerification = () => apiFetch('/auth/resend-verification', { method: 'POST' })
+
 // Opt-in TOTP two-factor authentication.
 export const otpStatus = () => apiFetch('/auth/otp/status')
 export const otpEnroll = () => apiFetch('/auth/otp/enroll', { method: 'POST' })

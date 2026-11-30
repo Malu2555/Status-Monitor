@@ -118,6 +118,16 @@ versioning once tagged.
   relay handshake until `EMAIL_TIMEOUT` (`TimeoutError: timed out` on every
   test send). All app email goes through one `core.mailer.send()` choke point —
   API when the key is set (port 443, no SMTP sockets), SMTP fallback otherwise.
+- The Monitors page lists every monitor kind explicitly: a kind filter row
+  (All kinds / HTTP / Keyword / Domain expiry / Broken links / Heartbeat, each
+  with a count) plus a kind badge on every row, so cron and crawl monitors are
+  no longer lost in the mixed list.
+- Unverified accounts can now actually get verified from the SPA: Account
+  settings shows a "Verify your email address" card with a "Resend verification
+  email" button, and the upgrade card shows an inline nudge (with the same
+  resend action) instead of a blocking alert when checkout refuses an
+  unverified address. Checkout/portal errors are shown inline now, not in a
+  `window.alert`.
 - Scheduler resilience: the container runs `run_scheduler` under a restart
   watchdog (a crashed loop used to stop every check silently), each pass drops
   stale DB connections, and every pass writes a heartbeat that `/api/health`

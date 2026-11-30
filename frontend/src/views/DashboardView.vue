@@ -25,11 +25,26 @@ const prefillConsumed = ref(false)
 
 const search = ref('')
 const tab = ref('all')
+const kindFilter = ref('all')
+const KIND_FILTERS = [
+  { value: 'all', label: 'All kinds' },
+  { value: 'http', label: 'HTTP' },
+  { value: 'keyword', label: 'Keyword' },
+  { value: 'domain', label: 'Domain expiry' },
+  { value: 'broken_links', label: 'Broken links' },
+  { value: 'heartbeat', label: 'Heartbeat' },
+]
+const kindCounts = computed(() => {
+  const counts = { all: monitors.value.length }
+  for (const monitor of monitors.value) counts[monitor.kind] = (counts[monitor.kind] || 0) + 1
+  return counts
+})
 const issueCount = computed(() => monitors.value.filter((m) => m.last_status === 'down').length)
 const visibleMonitors = computed(() => {
   const query = search.value.trim().toLowerCase()
   return monitors.value
     .filter((m) => (tab.value === 'issues' ? m.last_status === 'down' : true))
+    .filter((m) => kindFilter.value === 'all' || m.kind === kindFilter.value)
     .filter(
       (m) =>
         !query ||
@@ -184,6 +199,19 @@ onMounted(load)
         @click="openCreate"
       >
         + Add monitor
+      </button>
+    </div>
+
+    <div class="monitors-kinds" role="group" aria-label="Filter monitors by type">
+      <button
+        v-for="kind in KIND_FILTERS"
+        :key="kind.value"
+        type="button"
+        class="monitors-kind"
+        :class="{ 'is-active': kindFilter === kind.value }"
+        @click="kindFilter = kind.value"
+      >
+        {{ kind.label }} <span class="count">{{ kindCounts[kind.value] || 0 }}</span>
       </button>
     </div>
 

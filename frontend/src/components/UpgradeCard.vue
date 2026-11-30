@@ -1,6 +1,7 @@
 <script setup>
 // Plan usage bar + Polar checkout (upgrade) and portal (manage) buttons.
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import * as authApi from '../api/auth'
 import * as billingApi from '../api/billing'
 import { COMING_SOON_LABEL, planById } from '../utils/plans'
 
@@ -9,6 +10,24 @@ const props = defineProps({
 })
 
 const busy = ref('')
+const error = ref('')
+const verifyNotice = ref('')
+
+const needsVerification = computed(() => props.summary?.email_verified === false)
+
+async function resendVerification() {
+  busy.value = 'verify'
+  error.value = ''
+  verifyNotice.value = ''
+  try {
+    const data = await authApi.resendVerification()
+    verifyNotice.value = data.detail
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = ''
+  }
+}
 
 // Prices and availability come from the shared plan catalogue so the dashboard
 // buttons can never drift from the landing page (or from Polar's state).
@@ -32,29 +51,26 @@ const usagePercent = computed(() => {
   return Math.min(100, Math.round((monitors_used / monitors_limit) * 100))
 })
 
-watch(
-  () => props.summary,
-  () => {},
-)
-
 async function upgrade(plan) {
   busy.value = plan
+  error.value = ''
   try {
     const { url } = await billingApi.checkout(plan)
     window.location.href = url
-  } catch (error) {
-    window.alert(error.message)
+  } catch (e) {
+    error.value = e.message
     busy.value = ''
   }
 }
 
 async function manage() {
   busy.value = 'portal'
+  error.value = ''
   try {
     const { url } = await billingApi.portal()
     window.location.href = url
-  } catch (error) {
-    window.alert(error.message)
+  } catch (e) {
+    error.value = e.message
     busy.value = ''
   }
 }
@@ -84,5 +100,14 @@ async function manage() {
         </button>
       </div>
     </div>
+
+    <div v-if="needsVerification" class="mt-3 text-sm">
+      <p><strong>Verify your email address first.</strong> Upgrades need a confirmed address.</p>
+      <button class="btn btn-primary btn-sm mt-2" :disabled="busy === 'verify'" @click="resendVerification">
+        {{ busy === 'verify' ? 'Sending…' : 'Resend verification email' }}
+      </button>
+    </div>
+    <p v-if="verifyNotice" class="text-sm text-muted mt-2">{{ verifyNotice }}</p>
+    <div v-if="error" class="error-box mt-3">{{ error }}</div>
   </div>
 </template>

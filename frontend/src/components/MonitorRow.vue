@@ -36,7 +36,7 @@ const responseText = computed(() => {
       <span class="status-dot" :class="dotClass"></span>
       <div>
         <span class="monitor-row__name">{{ monitor.name }}</span>
-        <span class="monitor-row__kind">· {{ kindLabel(monitor.kind) }}</span>
+        <span class="kind-chip">{{ kindLabel(monitor.kind) }}</span>
         <span v-if="monitor.url" class="monitor-row__url-row">
           <button
             type="button"

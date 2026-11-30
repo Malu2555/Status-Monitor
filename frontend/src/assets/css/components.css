@@ -760,6 +760,48 @@ body:has(.mobile-cta) .site-footer {
 }
 .monitors-toolbar .spacer { margin-left: auto; }
 
+/* Kind chips: every monitor type, with counts, as an explicit filter row. */
+.monitors-kinds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+.monitors-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.monitors-kind:hover { background: var(--color-surface-alt); color: var(--color-text); }
+.monitors-kind.is-active {
+  color: var(--color-primary-deep);
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary-tint);
+}
+.monitors-kind .count { font-weight: 700; opacity: 0.8; }
+.kind-chip {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 1px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-alt);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  vertical-align: middle;
+}
+
 .monitors-list {
   margin-top: var(--space-4);
   background: var(--color-surface);

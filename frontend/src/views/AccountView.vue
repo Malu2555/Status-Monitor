@@ -3,6 +3,7 @@
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import * as accountApi from '../api/account'
+import * as authApi from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import { logger } from '../utils/logger'
 
@@ -78,6 +79,19 @@ async function revokeOthers() {
   }
 }
 
+async function resendVerification() {
+  reset()
+  busy.value = 'verify'
+  try {
+    const data = await authApi.resendVerification()
+    notice.value = data.detail
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function deleteAccount() {
   reset()
   if (deleteForm.confirmText !== auth.user?.username) {
@@ -107,6 +121,17 @@ async function deleteAccount() {
 
     <div v-if="error" class="error-box mt-4">{{ error }}</div>
     <div v-if="notice" class="card bg-primary-soft mt-4 text-sm">{{ notice }}</div>
+
+    <div v-if="auth.user && !auth.user.email_verified" class="card bg-primary-soft mt-6 p-6">
+      <h2 class="text-lg font-semibold">Verify your email address</h2>
+      <p class="text-sm text-muted mt-1">
+        We sent a confirmation link to <strong>{{ auth.user.email }}</strong>.
+        A verified address is required before you can upgrade your plan.
+      </p>
+      <button class="btn btn-primary mt-3" :disabled="busy === 'verify'" @click="resendVerification">
+        {{ busy === 'verify' ? 'Sending…' : 'Resend verification email' }}
+      </button>
+    </div>
 
     <div class="card mt-6 p-6">
       <h2 class="text-lg font-semibold">Change password</h2>
