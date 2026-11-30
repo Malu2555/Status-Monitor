@@ -122,6 +122,10 @@ versioning once tagged.
   (All kinds / HTTP / Keyword / Domain expiry / Broken links / Heartbeat, each
   with a count) plus a kind badge on every row, so cron and crawl monitors are
   no longer lost in the mixed list.
+- The Polar webhook now also answers on the exact path configured in the Polar
+  dashboard, `POST /api/webhooks/polar` (same raw-body + `webhook-id` /
+  `webhook-timestamp` / `webhook-signature` verification and idempotent
+  `WebhookEvent` ledger). `/api/billing/webhook` stays as an alias.
 - Unverified accounts can now actually get verified from the SPA: Account
   settings shows a "Verify your email address" card with a "Resend verification
   email" button, and the upgrade card shows an inline nudge (with the same

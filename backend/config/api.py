@@ -16,6 +16,7 @@ from ninja.openapi.docs import Swagger
 from accounts.api import router as auth_router
 from accounts.policy_api import router as policy_router
 from billing.api import router as billing_router
+from billing.api import webhooks_router as polar_webhooks_router
 from config.throttling import GlobalAnonThrottle, IpEnvelopeThrottle
 from health.api import router as health_router
 from monitors.admin_api import router as admin_run_router
@@ -44,6 +45,7 @@ api.add_router("/admin/run", admin_run_router)
 api.add_router("/admin/scheduler", scheduler_router)
 api.add_router("/public", public_router)
 api.add_router("/billing", billing_router)
+api.add_router("/webhooks", polar_webhooks_router)  # POST /api/webhooks/polar (Polar dashboard)
 api.add_router("", health_router)  # unauthenticated probes: GET /api/health
 
 # --------------------------------------------------------------------------

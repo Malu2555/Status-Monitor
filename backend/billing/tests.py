@@ -137,52 +137,115 @@ class WebhookIdempotencyTests(TestCase):
         )
 
 
+def signed_headers(body, msg_id="msg-1", timestamp=None):
+    """Standard Webhooks headers for ``body`` (what Polar actually sends)."""
+    ts = timestamp or str(int(time.time()))
+    signed = f"{msg_id}.{ts}.".encode() + body
+    signature = base64.b64encode(hmac.new(SECRET_KEY_BYTES, signed, hashlib.sha256).digest()).decode()
+    return {
+        "Webhook-Id": msg_id,
+        "Webhook-Timestamp": ts,
+        "Webhook-Signature": f"v1,{signature}",
+    }
+
+
+WEBHOOK_PATHS = ("/api/webhooks/polar", "/api/billing/webhook")
+
+
 @override_settings(POLAR_WEBHOOK_SECRET=SECRET)
 class WebhookSignatureTests(TestCase):
+    """Verification behaves identically on the canonical and legacy paths."""
+
     def setUp(self):
         self.user = User.objects.create_user("siguser", "sig@example.com", "password123")
         self.body = json.dumps(polar_event(metadata={"user_id": str(self.user.pk), "plan": "pro"})).encode()
-        self.timestamp = str(int(time.time()))
 
-    def _headers(self, body, msg_id="msg-1", timestamp=None):
-        ts = timestamp or self.timestamp
-        signed = f"{msg_id}.{ts}.".encode() + body
-        signature = base64.b64encode(hmac.new(SECRET_KEY_BYTES, signed, hashlib.sha256).digest()).decode()
-        return {
-            "Webhook-Id": msg_id,
-            "Webhook-Timestamp": ts,
-            "Webhook-Signature": f"v1,{signature}",
-        }
+    def _post(self, path, body, headers):
+        return self.client.post(path, body, content_type="application/json", headers=headers)
 
     def test_valid_signature_processes(self):
-        response = self.client.post(
-            "/api/billing/webhook",
-            self.body,
-            content_type="application/json",
-            headers=self._headers(self.body),
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(Subscription.objects.get(user=self.user).plan, "pro")
+        for index, path in enumerate(WEBHOOK_PATHS):
+            with self.subTest(path=path):
+                Subscription.objects.all().delete()
+                WebhookEvent.objects.all().delete()
+                response = self._post(path, self.body, signed_headers(self.body, f"msg-{index}"))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"received")
+                self.assertEqual(Subscription.objects.get(user=self.user).plan, "pro")
 
     def test_tampered_body_rejected(self):
-        response = self.client.post(
-            "/api/billing/webhook",
-            self.body + b" ",
-            content_type="application/json",
-            headers=self._headers(self.body),
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(Subscription.objects.filter(user=self.user).exists())
+        for path in WEBHOOK_PATHS:
+            with self.subTest(path=path):
+                response = self._post(path, self.body + b" ", signed_headers(self.body))
+                self.assertEqual(response.status_code, 400)
+                self.assertFalse(Subscription.objects.filter(user=self.user).exists())
 
     def test_stale_timestamp_rejected(self):
-        headers = self._headers(self.body, timestamp=str(int(time.time()) - 3600))
+        for path in WEBHOOK_PATHS:
+            with self.subTest(path=path):
+                headers = signed_headers(self.body, timestamp=str(int(time.time()) - 3600))
+                response = self._post(path, self.body, headers)
+                self.assertEqual(response.status_code, 400)
+
+
+@override_settings(POLAR_WEBHOOK_SECRET=SECRET)
+class PolarWebhookPathTests(TestCase):
+    """POST /api/webhooks/polar is the path registered in the Polar dashboard."""
+
+    URL = "/api/webhooks/polar"
+
+    def setUp(self):
+        self.user = User.objects.create_user("polaruser", "polar@example.com", "password123")
+        self.body = json.dumps(polar_event(metadata={"user_id": str(self.user.pk), "plan": "pro"})).encode()
+
+    def _post(self, body=None, headers=None):
+        return self.client.post(
+            self.URL,
+            body if body is not None else self.body,
+            content_type="application/json",
+            headers=headers or {},
+        )
+
+    def test_signed_delivery_applies_and_records_id(self):
         response = self.client.post(
-            "/api/billing/webhook",
+            self.URL,
             self.body,
             content_type="application/json",
-            headers=headers,
+            headers=signed_headers(self.body, "polar-delivery-1"),
         )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"received")
+        self.assertEqual(Subscription.objects.get(user=self.user).plan, "pro")
+        self.assertIsNotNone(WebhookEvent.objects.get(id="polar-delivery-1").processed_at)
+
+    def test_missing_signature_headers_rejected(self):
+        response = self._post()
         self.assertEqual(response.status_code, 400)
+        self.assertFalse(Subscription.objects.filter(user=self.user).exists())
+        self.assertFalse(WebhookEvent.objects.exists())
+
+    def test_partial_signature_headers_rejected(self):
+        headers = signed_headers(self.body, "polar-partial")
+        headers.pop("Webhook-Timestamp")
+        response = self._post(headers=headers)
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(WebhookEvent.objects.exists())
+
+    @override_settings(POLAR_WEBHOOK_SECRET="")
+    def test_unset_secret_fails_closed(self):
+        response = self._post(headers=signed_headers(self.body, "polar-nosecret"))
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(WebhookEvent.objects.exists())
+
+    def test_duplicate_delivery_id_applied_once(self):
+        headers = signed_headers(self.body, "polar-dup")
+        for _ in range(2):
+            response = self._post(headers=headers)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(WebhookEvent.objects.count(), 1)
+
+    def test_get_not_allowed(self):
+        self.assertEqual(self.client.get(self.URL).status_code, 405)
 
 
 class CheckoutGuardTests(TestCase):

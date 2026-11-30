@@ -121,7 +121,9 @@ POLAR_WEBHOOK_SECRET=whsec_...
 FRONTEND_URL=https://your-app.vercel.app
 ```
 
-- Webhook URL: `https://<render-host>/api/billing/webhook` (Polar sandbox dashboard)
+- Webhook URL: `https://<render-host>/api/webhooks/polar` (Polar dashboard; the
+  older `https://<render-host>/api/billing/webhook` alias still accepts the same
+  signed deliveries)
 - Sandbox test card: `4242 4242 4242 4242`
 - The webhook is HMAC-verified and idempotent (`WebhookEvent` ledger).
 - Going live: swap the sandbox token/products/secret, set

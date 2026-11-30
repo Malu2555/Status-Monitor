@@ -130,7 +130,7 @@ POLAR_PRODUCT_BUSINESS=prod_xxx
 POLAR_USE_SANDBOX=True      # sandbox during dev; False in production
 
 # create the two subscription products in the Polar dashboard, add a webhook
-# pointing at /api/billing/webhook (Standard Webhooks signing), then expose
+# pointing at /api/webhooks/polar (Standard Webhooks signing), then expose
 # your local server (e.g. `ngrok http 8000`) so Polar can reach it.
 ```
 
