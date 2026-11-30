@@ -312,7 +312,7 @@ def create_checkout_session(user, plan: str) -> str:
         "customer_metadata": {"user_id": str(user.pk)},
         "allow_discount_codes": True,
     }
-    data = _post_polar("/checkout/", body)
+    data = _post_polar("/checkouts/", body)
     url = data.get("url")
     if not url:
         logger.error("polar checkout returned no url: keys=%s", sorted(data))
