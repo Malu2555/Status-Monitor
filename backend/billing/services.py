@@ -24,6 +24,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from audit.services import audit_log
+from config.settings import is_sandbox_base
 
 if TYPE_CHECKING:  # import-time only (avoids a circular import with accounts)
     from .models import Subscription
@@ -217,7 +218,7 @@ def _polar_error_message(status: int, detail: str) -> str:
     if status in (401, 403):
         return (
             "Billing is not configured correctly: Polar rejected our API credentials "
-            "(check POLAR_ACCESS_TOKEN and that POLAR_USE_SANDBOX matches the token)."
+            "(check POLAR_ACCESS_TOKEN and POLAR_API_BASE_URL)."
         )
     if status == 404:
         return (
@@ -248,7 +249,10 @@ def _post_polar(path: str, payload: dict) -> dict:
     headers = polar_headers()
     url = f"{settings.POLAR_API_BASE}{path}"
     try:
-        response = httpx.post(url, json=payload, headers=headers, timeout=20)
+        # Polar 307-redirects some routes to their trailing-slash form
+        # (`/v1/products` -> `/v1/products/`); without follow_redirects the raw
+        # 307 surfaces as "Billing request failed (307)".
+        response = httpx.post(url, json=payload, headers=headers, timeout=20, follow_redirects=True)
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         detail = _polar_error_detail(exc.response)
@@ -274,8 +278,27 @@ def _post_polar(path: str, payload: dict) -> dict:
     return data
 
 
+def _assert_production_base() -> None:
+    """Refuse to bill through the sandbox API from a production deployment.
+
+    The base URL is the only thing that decides sandbox vs live, so a stray
+    `POLAR_API_BASE_URL` on a deployed service would otherwise create sandbox
+    checkouts: no real payment, no plan granted, and no error to explain it.
+    Fail closed with a 503 (``PolarNotConfigured``) instead.
+    """
+    if settings.DEBUG:
+        return
+    if is_sandbox_base(settings.POLAR_API_BASE):
+        logger.error("polar: refusing checkout — production is wired to the sandbox API (%s)", settings.POLAR_API_BASE)
+        raise PolarNotConfigured(
+            "Production is configured against the Polar sandbox API — unset "
+            "POLAR_API_BASE_URL (or point it at https://api.polar.sh/v1) and redeploy."
+        )
+
+
 def create_checkout_session(user, plan: str) -> str:
     """Create a Polar Checkout Session URL for one of our paid plans."""
+    _assert_production_base()
     if plan not in ("pro", "business"):
         raise ValueError("Unknown plan.")
     product_id = PLANS[plan]["product_id"]
@@ -300,6 +323,7 @@ def create_checkout_session(user, plan: str) -> str:
 
 def create_portal_session(user) -> str:
     """Create a Polar Customer Session and return its portal URL."""
+    _assert_production_base()
     if not user.polar_customer_id:
         raise ValueError("No active subscription — subscribe first.")
     data = _post_polar("/customer-sessions", {"customer_id": user.polar_customer_id})
@@ -314,7 +338,8 @@ def _get_polar(path: str) -> Any:
     headers = polar_headers()
     url = f"{settings.POLAR_API_BASE}{path}"
     try:
-        response = httpx.get(url, headers=headers, timeout=20)
+        # Same 307-to-trailing-slash redirect as POST (see _post_polar).
+        response = httpx.get(url, headers=headers, timeout=20, follow_redirects=True)
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         detail = _polar_error_detail(exc.response)
@@ -335,6 +360,15 @@ def _get_polar(path: str) -> Any:
         raise PolarAPIError("Billing provider returned an unexpected response.") from exc
 
 
+def environment_label(base: str) -> str:
+    """Label the Polar host: ``sandbox`` / ``live`` / ``custom``."""
+    if is_sandbox_base(base):
+        return "sandbox"
+    if "api.polar.sh" in (base or ""):
+        return "live"
+    return "custom"
+
+
 def verify_polar_configuration() -> dict:
     """Probe the configured Polar environment — the engine behind `manage.py polar_check`.
 
@@ -344,9 +378,14 @@ def verify_polar_configuration() -> dict:
     environment or another organization). Never raises for a failed probe — each
     entry carries ``ok``/``message`` so the command prints one line per check.
     """
+    base = settings.POLAR_API_BASE
     report = {
-        "sandbox": bool(settings.POLAR_USE_SANDBOX),
-        "api_base": settings.POLAR_API_BASE,
+        "api_base": base,
+        "environment": environment_label(base),
+        "api_base_source": (
+            "POLAR_API_BASE_URL" if getattr(settings, "POLAR_API_BASE_URL", "") else "default"
+        ),
+        "production": not settings.DEBUG,
         "token_set": bool(settings.POLAR_ACCESS_TOKEN),
         "token_message": "",
         "products": {},

@@ -78,8 +78,10 @@ aggregates.
   the delivery id header.
 - Upgrade not applied → check `Subscription` row and Polar customer id; replay
   the webhook from Polar after verifying the signature.
-- Sandbox vs live mix-up → `POLAR_USE_SANDBOX` and product ids must match the
-  environment.
+- Sandbox vs live mix-up → the base defaults to the live API, so this now means
+  a pinned `POLAR_API_BASE_URL` (or a token/product from the other environment).
+  `manage.py polar_check` prints the host, the token verdict and each product
+  lookup; production refuses checkout outright when the base is the sandbox.
 
 ### Supabase paused / unreachable
 
@@ -115,4 +117,4 @@ Database encryption/rotation is not implemented yet (see `SECURITY.md`).
 - [ ] `makemigrations --check` clean
 - [ ] New env vars documented in `DEPLOYMENT.md` + `render.env.example`
 - [ ] Rollback image/commit noted
-- [ ] Smoke: health, register/login, create monitor, public feed, checkout (sandbox)
+- [ ] Smoke: health, register/login, create monitor, public feed, checkout (live)

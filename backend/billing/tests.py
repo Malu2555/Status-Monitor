@@ -408,6 +408,31 @@ class PolarAPIFailureTests(TestCase):
         self.assertIn("404", detail)
         self.assertIn("POLAR_PRODUCT_PRO", detail)
 
+    @override_settings(
+        POLAR_API_BASE_URL="https://proxy.internal/polar/v1",
+        POLAR_API_BASE="https://proxy.internal/polar/v1",
+    )
+    def test_checkout_calls_the_configured_base(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(200, {"url": "https://polar.sh/checkout/cs_1"}),
+            ) as post:
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(post.call_args.args[0], "https://proxy.internal/polar/v1/checkout-sessions")
+
+    def test_polar_calls_follow_the_trailing_slash_redirect(self):
+        # `GET /v1/products` answers 307 -> `/v1/products/`; httpx does not follow
+        # redirects by default, which surfaced as "Billing request failed (307)".
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(200, {"url": "https://polar.sh/checkout/cs_1"}),
+            ) as post:
+                self._checkout("pro")
+        self.assertTrue(post.call_args.kwargs["follow_redirects"])
+
     def test_portal_maps_provider_failure_to_502(self):
         self.user.polar_customer_id = "cus_123"
         self.user.save(update_fields=["polar_customer_id"])
@@ -438,9 +463,13 @@ class PolarAPIFailureTests(TestCase):
         post.assert_not_called()
 
 
-@override_settings(POLAR_ACCESS_TOKEN="polar_oat_test", POLAR_USE_SANDBOX=True)
+@override_settings(
+    POLAR_ACCESS_TOKEN="polar_oat_test",
+    POLAR_API_BASE_URL="",
+    POLAR_API_BASE="https://api.polar.sh/v1",
+)
 class PolarCheckCommandTests(TestCase):
-    """`manage.py polar_check` must expose the sandbox/live product mismatch."""
+    """`manage.py polar_check` reports the host, the token and each product."""
 
     def _run(self):
         out = StringIO()
@@ -455,11 +484,54 @@ class PolarCheckCommandTests(TestCase):
             with patch.dict(PLANS["business"], {"product_id": "prod_biz"}):
                 with patch("billing.services.httpx.get", side_effect=[listing, pro, business]):
                     output = self._run()
-        self.assertIn("sandbox", output)
+        self.assertIn("(live, from default)", output)
         self.assertIn("token accepted", output)
         self.assertIn("Pro monthly", output)
         self.assertIn("Business monthly", output)
         self.assertNotIn("Checkout will not work", output)
+
+    @override_settings(
+        POLAR_API_BASE_URL="https://proxy.internal/polar/v1",
+        POLAR_API_BASE="https://proxy.internal/polar/v1",
+    )
+    def test_reports_the_base_url_override(self):
+        listing = polar_response(200, {"items": []})
+        pro = polar_response(200, {"name": "Pro monthly"})
+        business = polar_response(200, {"name": "Business monthly"})
+        with patch.dict(PLANS["pro"], {"product_id": "prod_pro"}):
+            with patch.dict(PLANS["business"], {"product_id": "prod_biz"}):
+                with patch("billing.services.httpx.get", side_effect=[listing, pro, business]):
+                    output = self._run()
+        self.assertIn("https://proxy.internal/polar/v1", output)
+        self.assertIn("from POLAR_API_BASE_URL", output)
+
+    def test_probes_follow_redirects(self):
+        listing = polar_response(200, {"items": []})
+        pro = polar_response(200, {"name": "Pro monthly"})
+        business = polar_response(200, {"name": "Business monthly"})
+        with patch.dict(PLANS["pro"], {"product_id": "prod_pro"}):
+            with patch.dict(PLANS["business"], {"product_id": "prod_biz"}):
+                with patch("billing.services.httpx.get", side_effect=[listing, pro, business]) as get:
+                    self._run()
+        for call in get.call_args_list:
+            self.assertTrue(call.kwargs["follow_redirects"])
+
+    @override_settings(
+        DEBUG=False,
+        POLAR_API_BASE_URL="https://sandbox-api.polar.sh/v1",
+        POLAR_API_BASE="https://sandbox-api.polar.sh/v1",
+    )
+    def test_flags_sandbox_base_on_a_production_deployment(self):
+        listing = polar_response(200, {"items": []})
+        pro = polar_response(200, {"name": "Pro monthly"})
+        business = polar_response(200, {"name": "Business monthly"})
+        with patch.dict(PLANS["pro"], {"product_id": "prod_pro"}):
+            with patch.dict(PLANS["business"], {"product_id": "prod_biz"}):
+                with patch("billing.services.httpx.get", side_effect=[listing, pro, business]):
+                    output = self._run()
+        self.assertIn("(sandbox, from POLAR_API_BASE_URL)", output)
+        self.assertIn("production (DEBUG=False)", output)
+        self.assertIn("refused", output)
 
     def test_flags_a_product_from_the_other_environment(self):
         listing = polar_response(200, {"items": []})
@@ -479,3 +551,67 @@ class PolarCheckCommandTests(TestCase):
             output = self._run()
         self.assertIn("POLAR_ACCESS_TOKEN is unset", output)
         get.assert_not_called()
+
+
+SANDBOX_BASE = "https://sandbox-api.polar.sh/v1"
+
+
+@override_settings(POLAR_ACCESS_TOKEN="polar_oat_test", POLAR_API_BASE_URL=SANDBOX_BASE, POLAR_API_BASE=SANDBOX_BASE)
+class ProductionSandboxGuardTests(TestCase):
+    """A live deployment must refuse to bill through the sandbox API.
+
+    The base URL is the only environment switch, so a leftover sandbox base on a
+    production service used to create checkouts that never paid and never
+    granted a plan — silently. It now fails closed with 503.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "guarduser", "guard@example.com", "password123", email_verified=True, polar_customer_id="cus_1"
+        )
+        self.access = create_access_token(self.user)
+
+    def _checkout(self):
+        return self.client.post(
+            "/api/billing/checkout",
+            json.dumps({"plan": "pro"}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {self.access}",
+        )
+
+    def _portal(self):
+        return self.client.post(
+            "/api/billing/portal",
+            json.dumps({}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {self.access}",
+        )
+
+    @override_settings(DEBUG=False)
+    def test_checkout_refused_in_production(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch("billing.services.httpx.post") as post:
+                response = self._checkout()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("sandbox API", response.json()["detail"])
+        self.assertIn("POLAR_API_BASE_URL", response.json()["detail"])
+        post.assert_not_called()
+
+    @override_settings(DEBUG=False)
+    def test_portal_refused_in_production(self):
+        with patch("billing.services.httpx.post") as post:
+            response = self._portal()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("sandbox API", response.json()["detail"])
+        post.assert_not_called()
+
+    @override_settings(DEBUG=True)
+    def test_sandbox_allowed_in_debug(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(200, {"url": "https://sandbox.polar.sh/checkout/cs_1"}),
+            ):
+                response = self._checkout()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["url"], "https://sandbox.polar.sh/checkout/cs_1")

@@ -136,6 +136,17 @@ versioning once tagged.
   exist in the environment the token belongs to", and `manage.py polar_check`
   (new) prints the API host, token status and per-plan product lookup so the
   mismatch can be found without reading logs.
+- The Polar REST host is now one knob: `POLAR_API_BASE_URL` (host or full URL,
+  with or without the trailing `/v1`) and it defaults to the **live** API — the
+  old `POLAR_USE_SANDBOX` flag is gone, so the host and the token can no longer
+  disagree (that mismatch is what produced the 404s on `/checkout-sessions`).
+  Production (`DEBUG=False`) refuses a sandbox base outright — checkout and
+  portal answer 503 with the fix — the startup log and `manage.py polar_check`
+  report which host the process will call and where the value came from, and
+  `render.yaml` pins `https://api.polar.sh/v1`. Polar requests also follow the
+  API's 307 trailing-slash redirects (`/v1/products` -> `/v1/products/`), which
+  used to surface as `Billing request failed (307)` and made `polar_check` look
+  like a token problem when the token was fine.
 - Unverified accounts can now actually get verified from the SPA: Account
   settings shows a "Verify your email address" card with a "Resend verification
   email" button, and the upgrade card shows an inline nudge (with the same

@@ -119,15 +119,18 @@ powershell -ExecutionPolicy Bypass -File ..\scripts\run_checks_scheduled.ps1
 # or just run manually anytime:  .venv\Scripts\python manage.py run_checks
 ```
 
-## Polar (test mode)
+## Polar (billing)
 
 ```bash
-# set in backend/.env
+# set in backend/.env — production uses the LIVE API; there is no sandbox flag
 POLAR_ACCESS_TOKEN=polar_oat_...
 POLAR_WEBHOOK_SECRET=whsec_...
 POLAR_PRODUCT_PRO=prod_xxx
 POLAR_PRODUCT_BUSINESS=prod_xxx
-POLAR_USE_SANDBOX=True      # sandbox during dev; False in production
+# optional: pin the API host (the default is https://api.polar.sh/v1).
+# Sandbox is a local-dev option only — a production service (DEBUG=False)
+# refuses checkout against a sandbox base.
+# POLAR_API_BASE_URL=https://sandbox-api.polar.sh/v1
 
 # create the two subscription products in the Polar dashboard, add a webhook
 # pointing at /api/webhooks/polar (Standard Webhooks signing), then expose
@@ -244,7 +247,7 @@ cd backend
 
 ## Deployment
 
-Free-tier topology: **Vercel** (SPA) + **Render** (Docker API + in-container scheduler) + **Supabase** (Postgres pooler), with Polar sandbox billing and UptimeRobot pings.
+Free-tier topology: **Vercel** (SPA) + **Render** (Docker API + in-container scheduler) + **Supabase** (Postgres pooler), with Polar live billing and UptimeRobot pings.
 
 - Full runbook: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - Environment template: [`render.env.example`](render.env.example) (placeholders only; real values live in Render)

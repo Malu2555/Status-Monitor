@@ -6,10 +6,11 @@ every route share the strictest bucket. These tests pin the per-route scopes.
 """
 
 from django.core.cache import cache
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from accounts.models import User
 from accounts.services import create_access_token
+from config.settings import is_sandbox_base, resolve_polar_api_base
 from config.throttling import ChannelTestThrottle, CrawlRunThrottle, MonitorAuthThrottle
 from monitors.models import Monitor
 from notifications.models import MonitorNotificationChannel
@@ -29,12 +30,16 @@ class ThrottleScopeTests(TestCase):
 class ThrottleIsolationEndpointTests(TestCase):
     def setUp(self):
         cache.clear()
+        # Throttle history lives in the cache, which is not rolled back with the
+        # test transaction, so drop it again after the test to keep later
+        # throttling suites from inheriting this class's spent budget.
+        self.addCleanup(cache.clear)
         self.user = User.objects.create_user("throttleuser", "t@example.com", "Str0ng-Pass!")
         self.access = create_access_token(self.user)
         self.auth = {"Authorization": f"Bearer {self.access}"}
-        monitor = Monitor.objects.create(owner=self.user, name="Site", url="https://example.com")
+        self.monitor = Monitor.objects.create(owner=self.user, name="Site", url="https://example.com")
         self.channel = MonitorNotificationChannel.objects.create(
-            user=self.user, monitor=monitor, kind="email", address="t@example.com"
+            user=self.user, monitor=self.monitor, kind="email", address="t@example.com"
         )
 
     def _test_url(self) -> str:
@@ -53,3 +58,45 @@ class ThrottleIsolationEndpointTests(TestCase):
         for _ in range(10):
             self.assertEqual(self.client.post(self._test_url(), headers=self.auth).status_code, 200)
         self.assertEqual(self.client.post(self._test_url(), headers=self.auth).status_code, 429)
+
+
+class PolarApiBaseTests(SimpleTestCase):
+    """`POLAR_API_BASE_URL` is the only knob; the default is always the live API."""
+
+    def test_default_is_the_live_api(self):
+        self.assertEqual(resolve_polar_api_base(""), "https://api.polar.sh/v1")
+        self.assertEqual(resolve_polar_api_base(None), "https://api.polar.sh/v1")
+        self.assertEqual(resolve_polar_api_base("   "), "https://api.polar.sh/v1")
+
+    def test_override_with_a_path_is_used_as_given(self):
+        self.assertEqual(
+            resolve_polar_api_base("https://api.polar.sh/v1"),
+            "https://api.polar.sh/v1",
+        )
+        self.assertEqual(
+            resolve_polar_api_base("https://proxy.internal/polar/v1"),
+            "https://proxy.internal/polar/v1",
+        )
+
+    # A bare host would otherwise produce /checkout-sessions at the root.
+    def test_bare_host_gets_the_v1_segment(self):
+        self.assertEqual(
+            resolve_polar_api_base("https://sandbox-api.polar.sh"),
+            "https://sandbox-api.polar.sh/v1",
+        )
+        self.assertEqual(
+            resolve_polar_api_base("https://sandbox-api.polar.sh/"),
+            "https://sandbox-api.polar.sh/v1",
+        )
+
+    def test_whitespace_and_trailing_slash_are_stripped(self):
+        self.assertEqual(
+            resolve_polar_api_base("  https://api.polar.sh/v1/  "),
+            "https://api.polar.sh/v1",
+        )
+
+    def test_sandbox_host_is_detected(self):
+        self.assertTrue(is_sandbox_base("https://sandbox-api.polar.sh/v1"))
+        self.assertFalse(is_sandbox_base("https://api.polar.sh/v1"))
+        self.assertFalse(is_sandbox_base("https://proxy.internal/polar/v1"))
+        self.assertFalse(is_sandbox_base(""))

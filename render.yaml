@@ -52,8 +52,11 @@ services:
         value: ""
       - key: ADMIN_ALERT_EMAIL
         sync: false
-      - key: POLAR_USE_SANDBOX
-        value: "True"
+      # Billing is live-only in production: pin the live API explicitly. A
+      # sandbox base here is refused at runtime (checkout answers 503), so no
+      # "use sandbox" flag exists that could drift out of sync with the token.
+      - key: POLAR_API_BASE_URL
+        value: "https://api.polar.sh/v1"
       - key: POLAR_ACCESS_TOKEN
         sync: false
       - key: POLAR_WEBHOOK_SECRET

@@ -304,14 +304,45 @@ CRAWL_MAX_SECONDS = int(os.environ.get("CRAWL_MAX_SECONDS", "45"))
 # --------------------------------------------------------------------------
 # Polar.sh billing (merchant of record: handles global tax/VAT for us)
 # --------------------------------------------------------------------------
+# Production always talks to the LIVE API. `POLAR_API_BASE_URL` is the single
+# override (local dev against the sandbox, or a proxy) — there is deliberately
+# no second "use sandbox" flag that could drift out of sync with the token.
+POLAR_LIVE_API_BASE = "https://api.polar.sh/v1"
+POLAR_SANDBOX_HOST = "sandbox-api.polar.sh"
+
+
+def resolve_polar_api_base(base_url: str | None) -> str:
+    """Return the Polar REST base to call: the live API unless explicitly overridden.
+
+    Request URLs are built as ``f"{base}{path}"`` (e.g. ``/checkout-sessions``),
+    so the value is normalised once here instead of at every call site:
+    whitespace and a trailing slash are dropped, and a bare host
+    (`https://sandbox-api.polar.sh`) gets the `/v1` segment that every Polar
+    endpoint lives under. A custom path — proxy, gateway — passes through
+    untouched.
+    """
+    value = (base_url or "").strip().rstrip("/")
+    if not value:
+        return POLAR_LIVE_API_BASE
+    if not urllib.parse.urlsplit(value).path.strip("/"):
+        return f"{value}/v1"
+    return value
+
+
+def is_sandbox_base(base: str | None) -> bool:
+    """True when `base` points at Polar's sandbox API (refused outside DEBUG)."""
+    return POLAR_SANDBOX_HOST in (base or "")
+
+
 POLAR_ACCESS_TOKEN = os.environ.get("POLAR_ACCESS_TOKEN", "")
 POLAR_WEBHOOK_SECRET = os.environ.get("POLAR_WEBHOOK_SECRET", "")
 POLAR_PRODUCT_IDS = {
     "pro": os.environ.get("POLAR_PRODUCT_PRO", ""),
     "business": os.environ.get("POLAR_PRODUCT_BUSINESS", ""),
 }
-POLAR_USE_SANDBOX = os.environ.get("POLAR_USE_SANDBOX", "False").lower() in ("1", "true", "yes")
-POLAR_API_BASE = "https://sandbox-api.polar.sh/v1" if POLAR_USE_SANDBOX else "https://api.polar.sh/v1"
+# Host or full URL, with or without /v1. Empty = the live API (production default).
+POLAR_API_BASE_URL = os.environ.get("POLAR_API_BASE_URL", "").strip()
+POLAR_API_BASE = resolve_polar_api_base(POLAR_API_BASE_URL)
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 
 # --------------------------------------------------------------------------
@@ -378,6 +409,21 @@ def _configure_logging(logging_settings: dict) -> None:
         CACHES["default"]["BACKEND"],
         "enabled" if os.environ.get("SENTRY_DSN") else "disabled",
     )
+    if POLAR_ACCESS_TOKEN:
+        # Which host billing will call, and where the value came from — the
+        # single most useful line when checkout fails on a deployed instance.
+        logging.getLogger("config").info(
+            "startup: polar base=%s (source=%s) products=%s",
+            POLAR_API_BASE,
+            "POLAR_API_BASE_URL" if POLAR_API_BASE_URL else "default",
+            ",".join(f"{plan}={'set' if pid else 'unset'}" for plan, pid in POLAR_PRODUCT_IDS.items()),
+        )
+        if not DEBUG and is_sandbox_base(POLAR_API_BASE):
+            logging.getLogger("config").error(
+                "startup: polar base=%s is the SANDBOX API while DEBUG=False — "
+                "checkout/portal are refused; unset POLAR_API_BASE_URL for the live API",
+                POLAR_API_BASE,
+            )
 
 
 LOGGING_CONFIG = "config.settings._configure_logging"

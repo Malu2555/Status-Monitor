@@ -6,7 +6,10 @@ exist in that same environment? Polar returns 404 for a product that belongs to
 the other environment (sandbox vs live) or to another organization, which is
 invisible from the app otherwise.
 
-Run it after changing POLAR_* on Render (Render shell) and before going live.
+Production always talks to the live API (the base defaults to it); a sandbox
+base is refused there, so this command also flags that wiring in red.
+
+Run it after changing POLAR_* on Render (Render shell) and after each deploy.
 """
 
 from django.core.management.base import BaseCommand
@@ -19,8 +22,18 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         report = verify_polar_configuration()
-        environment = "sandbox" if report["sandbox"] else "live"
-        self.stdout.write(f"Polar API : {report['api_base']} ({environment})")
+        environment = report["environment"]
+        self.stdout.write(
+            f"Polar API : {report['api_base']} ({environment}, from {report['api_base_source']})"
+        )
+        if report["production"] and environment == "sandbox":
+            self.stdout.write(
+                self.style.ERROR(
+                    "ERROR     : this deployment is production (DEBUG=False) but the base is "
+                    "the Polar SANDBOX API — checkout and portal are refused. Unset "
+                    "POLAR_API_BASE_URL (the default is the live API) and redeploy."
+                )
+            )
 
         token_ok = report["token_message"].startswith("token accepted")
         token_style = self.style.SUCCESS if token_ok else self.style.ERROR

@@ -15,7 +15,7 @@ Vercel (static SPA) ──rewrite /api/*──▶ Render (Docker: gunicorn + run
 - **Frontend:** Vercel, Root Directory = `frontend`
 - **API + scheduler:** one Render Docker web service (free plan sleeps when idle)
 - **Database:** Supabase free Postgres via the pooler
-- **Billing:** Polar (start in sandbox)
+- **Billing:** Polar (live API; sandbox only for local dev)
 - **Wake/uptime:** UptimeRobot every 5 minutes on `/api/health`
 - One-off values: copy `render.env.example` → fill in Render's dashboard. **Never commit real values.**
 
@@ -110,14 +110,14 @@ python manage.py createcachetable
 
 ## 4. Billing (Polar)
 
-Sandbox first:
+The production service always bills through the **live** Polar API:
 
 ```env
-POLAR_USE_SANDBOX=True
-POLAR_ACCESS_TOKEN=polar_oat_...
-POLAR_PRODUCT_PRO=prod_...
+POLAR_ACCESS_TOKEN=polar_oat_...            # LIVE organization token
+POLAR_PRODUCT_PRO=prod_...                  # live product ids
 POLAR_PRODUCT_BUSINESS=prod_...
-POLAR_WEBHOOK_SECRET=whsec_...
+POLAR_WEBHOOK_SECRET=whsec_...              # live endpoint secret
+POLAR_API_BASE_URL=https://api.polar.sh/v1  # optional: the default IS the live API
 FRONTEND_URL=https://your-app.vercel.app
 ```
 
@@ -128,18 +128,24 @@ FRONTEND_URL=https://your-app.vercel.app
   Polar itself rejects the call; the response `detail` names the cause (and the
   server log line `polar /checkout-sessions failed: status=… detail=…` carries
   Polar's own message). The usual 502 cause is an environment mismatch: a
-  sandbox token/product id with `POLAR_USE_SANDBOX=False`, or a live one with
-  `POLAR_USE_SANDBOX=True`.
+  sandbox token/product id against the live host, or vice versa.
+- There is **no sandbox flag**: `POLAR_API_BASE_URL` is the only knob and it
+  defaults to the live API. A sandbox base on a service running with
+  `DEBUG=False` is refused — checkout/portal answer 503 and the startup log
+  prints an error — so a live deployment cannot silently create sandbox
+  checkouts. Sandbox is a **local dev** option only
+  (`POLAR_API_BASE_URL=https://sandbox-api.polar.sh/v1` + sandbox token/ids).
 - Diagnose it from the Render shell with `python manage.py polar_check`: it
   prints the API host actually in use, whether the token is accepted, and
   whether each `POLAR_PRODUCT_*` resolves there. A **404** on
   `/checkout-sessions` means the product id does not exist in the environment /
-  organization the token belongs to (sandbox ids against the live host is the
-  usual case) — `polar_check` names the failing plan.
-- Sandbox test card: `4242 4242 4242 4242`
+  organization the token belongs to — `polar_check` names the failing plan.
+- The startup log prints
+  `startup: polar base=… (source=default|POLAR_API_BASE_URL) products=pro=set,business=set`,
+  so the deployed instance tells you which host it will call.
 - The webhook is HMAC-verified and idempotent (`WebhookEvent` ledger).
-- Going live: swap the sandbox token/products/secret, set
-  `POLAR_USE_SANDBOX=False`, redeploy, and re-point the production webhook.
+- Going live is just the live token/products/secret plus a webhook pointing at
+  the service — no base-URL flip required, because live is the default.
 
 ## 5. Uptime (UptimeRobot)
 
@@ -183,7 +189,7 @@ The full copy-paste template lives in [`render.env.example`](../render.env.examp
 | `LOGIN_LOCK_WINDOW` / `LOGIN_LOCK_SECONDS` | `900` / `600` | failure window / lock duration |
 | `HEALTH_VERBOSE` | `False` | expose failure details on `/api/health` (debug only) |
 | `EMAIL_*` / `DEFAULT_FROM_EMAIL` | SMTP provider | required for real email |
-| `POLAR_*` ★ | sandbox first | billing |
+| `POLAR_*` ★ | live API | billing (`POLAR_API_BASE_URL` defaults to live) |
 | `REGION_NAME` | `render` | stamped on every Check |
 | `SELF_MONITOR_URL` | Vercel URL | your own front door |
 | `SENTRY_DSN` | empty | optional error reporting |
