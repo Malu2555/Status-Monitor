@@ -57,7 +57,6 @@ async function onLogout() {
 <template>
   <header class="app-topbar">
     <div class="app-topbar__left">
-      <h1 class="app-topbar__title">Status Monitor</h1>
       <router-link
         :to="{ name: 'home' }"
         class="btn btn-ghost btn-sm back-site"
@@ -96,14 +95,6 @@ async function onLogout() {
         </button>
 
         <div v-if="open" class="avatar-menu" role="menu">
-          <router-link
-            :to="{ name: 'account' }"
-            class="avatar-menu__item"
-            role="menuitem"
-            @click="closeMenu()"
-          >
-            <AppIcon name="user" :size="16" /> Your Profile
-          </router-link>
           <router-link
             :to="{ name: 'notifications' }"
             class="avatar-menu__item"

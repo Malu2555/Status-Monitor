@@ -1046,7 +1046,6 @@ button.monitor-row__url {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--color-border-soft);
 }
-.app-topbar__title { font-size: var(--text-lg); font-weight: 700; letter-spacing: -0.02em; }
 .app-topbar__left {
   display: flex;
   align-items: center;

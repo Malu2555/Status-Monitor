@@ -70,7 +70,7 @@ class NotificationTests(TestCase):
     def test_failed_delivery_retries_then_dies(self):
         self._channel()
         enqueue_state_transition(self.monitor, Monitor.Status.UP, Monitor.Status.DOWN, {})
-        with mock.patch("notifications.channels.send_mail", side_effect=RuntimeError("smtp down")):
+        with mock.patch("notifications.channels.send_email", side_effect=RuntimeError("smtp down")):
             for _ in range(8):
                 deliver_pending(max_attempts=8)
         row = NotificationDelivery.objects.get()

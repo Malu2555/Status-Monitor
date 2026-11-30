@@ -8,8 +8,9 @@ from datetime import UTC, datetime
 
 import jwt
 from django.conf import settings
-from django.core.mail import send_mail
 from django.utils import timezone as dj_timezone
+
+from core.mailer import send as send_email
 
 from .models import AccountActionToken, RevokedRefreshToken
 
@@ -226,28 +227,24 @@ def consume_account_token(token_id: str, purpose: str):
 def send_verification_email(user) -> None:
     token = issue_account_token(user, "verify_email")
     link = f"{settings.FRONTEND_URL}/verify-email?token={token.id}"
-    send_mail(
+    send_email(
         "Verify your Status Monitor account",
         f"Hi {user.username},\n\nConfirm your email address:\n{link}\n\n"
         "This link expires in 24 hours. If you didn't create an account, "
         "you can ignore this email.",
-        settings.DEFAULT_FROM_EMAIL,
         [user.email],
-        fail_silently=False,
     )
 
 
 def send_password_reset_email(user) -> None:
     token = issue_account_token(user, "password_reset")
     link = f"{settings.FRONTEND_URL}/reset-password?token={token.id}"
-    send_mail(
+    send_email(
         "Reset your Status Monitor password",
         f"Hi {user.username},\n\nReset your password here:\n{link}\n\n"
         "This link expires in 1 hour. If you didn't request this reset, "
         "you can ignore this email.",
-        settings.DEFAULT_FROM_EMAIL,
         [user.email],
-        fail_silently=False,
     )
 
 
@@ -496,14 +493,12 @@ def request_email_change(user, new_email: str) -> None:
     """Send a confirmation link to the *new* address; the old one stays active."""
     token = issue_account_token(user, "email_change", {"new_email": new_email})
     link = f"{settings.FRONTEND_URL}/verify-email?token={token.id}"
-    send_mail(
+    send_email(
         "Confirm your new Status Monitor email",
         f"Hi {user.username},\n\nConfirm your new email address:\n{link}\n\n"
         f"This link expires in 24 hours. Until you confirm it, {user.email} "
         "stays active.\n",
-        settings.DEFAULT_FROM_EMAIL,
         [new_email],
-        fail_silently=False,
     )
 
 

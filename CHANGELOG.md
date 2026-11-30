@@ -109,6 +109,15 @@ versioning once tagged.
   overrides it — and `render.env.example` documents the Brevo-correct setup
   (smtp-relay.brevo.com:587 + STARTTLS, the SMTP key rather than the API key,
   and the DMARC-safe verified From address).
+- The app topbar no longer duplicates the product name (the sidebar brand with
+  the logo is the single wordmark, on desktop and in the mobile strip), and the
+  avatar menu drops "Your Profile" — the sidebar "Settings" already opens the
+  same `/account` page. The menu keeps Notifications, Security and Log out.
+- Alert and account emails can now be delivered through Brevo's HTTPS API
+  (`BREVO_API_KEY`) instead of SMTP: Render's SMTP egress was stalling the
+  relay handshake until `EMAIL_TIMEOUT` (`TimeoutError: timed out` on every
+  test send). All app email goes through one `core.mailer.send()` choke point —
+  API when the key is set (port 443, no SMTP sockets), SMTP fallback otherwise.
 - Scheduler resilience: the container runs `run_scheduler` under a restart
   watchdog (a crashed loop used to stop every check silently), each pass drops
   stale DB connections, and every pass writes a heartbeat that `/api/health`

@@ -7,9 +7,8 @@ webhook, and Telegram (address format ``bot_token|chat_id``).
 import logging
 
 import httpx
-from django.conf import settings
-from django.core.mail import send_mail
 
+from core.mailer import send as send_email
 from core.net import safe_post
 
 logger = logging.getLogger("notifications")
@@ -73,13 +72,7 @@ def _text(row) -> str:
 
 
 def _dispatch_email(address: str, row) -> None:
-    send_mail(
-        _subject(row),
-        _text(row),
-        settings.DEFAULT_FROM_EMAIL,
-        [address],
-        fail_silently=False,
-    )
+    send_email(_subject(row), _text(row), [address])
 
 
 def _dispatch_webhook(address: str, row) -> None:

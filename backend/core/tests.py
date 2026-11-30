@@ -4,8 +4,9 @@ import socket
 from unittest.mock import patch
 
 import httpx
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
+from core import mailer
 from core.net import PinnedTarget, pinned_request_parts, resolve_pinned_target, validate_target_url
 
 PUBLIC_V4 = "93.184.216.34"
@@ -92,3 +93,31 @@ class PinnedTargetTests(SimpleTestCase):
         with patch("core.net.socket.getaddrinfo", return_value=_infos("10.0.0.5")):
             with self.assertRaises(ValueError):
                 resolve_pinned_target("https://rebind.example.com/")
+
+
+@override_settings(
+    BREVO_API_KEY="xkeysib-test",
+    DEFAULT_FROM_EMAIL="Status Monitor <alerts@example.com>",
+    EMAIL_TIMEOUT=20,
+)
+class BrevoMailerTests(SimpleTestCase):
+    def test_sends_via_brevo_api(self):
+        with patch("core.mailer.httpx.post") as post:
+            mailer.send("Subject", "Body", ["user@example.com"])
+        url = post.call_args.args[0]
+        kwargs = post.call_args.kwargs
+        self.assertEqual(url, mailer.BREVO_API_URL)
+        self.assertEqual(kwargs["headers"]["api-key"], "xkeysib-test")
+        payload = kwargs["json"]
+        self.assertEqual(payload["sender"], {"name": "Status Monitor", "email": "alerts@example.com"})
+        self.assertEqual(payload["to"], [{"email": "user@example.com"}])
+        self.assertEqual(payload["subject"], "Subject")
+        self.assertEqual(payload["textContent"], "Body")
+        self.assertEqual(kwargs["timeout"], 20)
+
+    @override_settings(BREVO_API_KEY="")
+    def test_falls_back_to_smtp_without_key(self):
+        with patch("core.mailer.send_mail") as smtp:
+            mailer.send("Subject", "Body", ["user@example.com"])
+        smtp.assert_called_once()
+        self.assertEqual(smtp.call_args.args[3], ["user@example.com"])

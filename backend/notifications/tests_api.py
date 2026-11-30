@@ -77,7 +77,7 @@ class NotificationApiTests(TestCase):
 
     def test_test_endpoint_reports_provider_errors(self):
         channel_id = self._create().json()["id"]
-        with mock.patch("notifications.channels.send_mail", side_effect=RuntimeError("smtp down")):
+        with mock.patch("notifications.channels.send_email", side_effect=RuntimeError("smtp down")):
             resp = self.client.post(f"/api/notifications/channels/{channel_id}/test", headers=self.auth)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["detail"], "Test message failed.")

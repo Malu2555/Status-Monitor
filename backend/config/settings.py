@@ -401,6 +401,12 @@ EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", default=False)
 EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", default=False)
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "20"))
 
+# Brevo HTTPS API (preferred on Render: port 443, no SMTP egress issues).
+# The key is the xkeysib- API key from Brevo's "SMTP & API" page. When it is
+# set, every app email goes through the API; without it the SMTP settings above
+# are used instead.
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+
 # --------------------------------------------------------------------------
 # Error reporting — Sentry stays a no-op unless SENTRY_DSN is provided.
 # --------------------------------------------------------------------------
