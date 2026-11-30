@@ -124,6 +124,18 @@ FRONTEND_URL=https://your-app.vercel.app
 - Webhook URL: `https://<render-host>/api/webhooks/polar` (Polar dashboard; the
   older `https://<render-host>/api/billing/webhook` alias still accepts the same
   signed deliveries)
+- Checkout answers **503** when `POLAR_ACCESS_TOKEN` is unset and **502** when
+  Polar itself rejects the call; the response `detail` names the cause (and the
+  server log line `polar /checkout-sessions failed: status=… detail=…` carries
+  Polar's own message). The usual 502 cause is an environment mismatch: a
+  sandbox token/product id with `POLAR_USE_SANDBOX=False`, or a live one with
+  `POLAR_USE_SANDBOX=True`.
+- Diagnose it from the Render shell with `python manage.py polar_check`: it
+  prints the API host actually in use, whether the token is accepted, and
+  whether each `POLAR_PRODUCT_*` resolves there. A **404** on
+  `/checkout-sessions` means the product id does not exist in the environment /
+  organization the token belongs to (sandbox ids against the live host is the
+  usual case) — `polar_check` names the failing plan.
 - Sandbox test card: `4242 4242 4242 4242`
 - The webhook is HMAC-verified and idempotent (`WebhookEvent` ledger).
 - Going live: swap the sandbox token/products/secret, set

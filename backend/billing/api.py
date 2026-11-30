@@ -1,9 +1,9 @@
 """Polar.sh billing endpoints: checkout, customer portal, verified webhook.
 
 HTTP status codes: 200 OK · 400 unknown plan / missing product / no customer ·
-401 missing/invalid access token · 403 email not verified · 503 Polar not
-configured. Webhook: 200 received · 400 invalid payload/signature · 503 not
-configured.
+401 missing/invalid access token · 403 email not verified · 502 Polar rejected
+the request or was unreachable · 503 Polar not configured. Webhook: 200
+received · 400 invalid payload/signature · 503 not configured.
 
 The webhook is mounted twice, both to the same receiver:
   POST /api/webhooks/polar   — canonical path configured in the Polar dashboard
@@ -49,6 +49,10 @@ def checkout(request, payload: CheckoutIn):
         url = billing.create_checkout_session(request.auth, payload.plan)
     except billing.PolarNotConfigured as exc:
         raise HttpError(503, str(exc)) from exc
+    except billing.PolarAPIError as exc:
+        # Polar answered (or timed out) — a bad product id / wrong-environment
+        # token used to escape as an opaque 500. 502 keeps the failure upstream.
+        raise HttpError(502, str(exc)) from exc
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
     return {"url": url}
@@ -68,6 +72,8 @@ def portal(request):
         url = billing.create_portal_session(request.auth)
     except billing.PolarNotConfigured as exc:
         raise HttpError(503, str(exc)) from exc
+    except billing.PolarAPIError as exc:
+        raise HttpError(502, str(exc)) from exc
     except ValueError as exc:
         raise HttpError(400, str(exc)) from exc
     return {"url": url}

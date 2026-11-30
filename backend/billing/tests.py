@@ -3,8 +3,11 @@ import hashlib
 import hmac
 import json
 import time
+from io import StringIO
 from unittest.mock import patch
 
+import httpx
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 
 from accounts.models import User
@@ -12,6 +15,7 @@ from accounts.services import create_access_token
 from billing.models import Subscription, WebhookEvent
 from billing.services import (
     PLANS,
+    _polar_error_detail,
     can_add_monitor,
     get_plan_summary,
     handle_webhook_event,
@@ -289,3 +293,189 @@ class CheckoutGuardTests(TestCase):
             response = self._checkout("pro")
         self.assertEqual(response.status_code, 503)
         self.assertIn("not configured", response.json()["detail"].lower())
+
+
+def polar_response(status, payload, path="/checkout-sessions"):
+    """Build an httpx.Response with the request attached (raise_for_status needs it)."""
+    request = httpx.Request("POST", f"https://sandbox-api.polar.sh/v1{path}")
+    if isinstance(payload, (bytes, str)):
+        return httpx.Response(status, content=payload, request=request)
+    return httpx.Response(status, json=payload, request=request)
+
+
+@override_settings(POLAR_ACCESS_TOKEN="polar_oat_test")
+class PolarAPIFailureTests(TestCase):
+    """A provider-side failure must be a readable 502, never an opaque 500.
+
+    Regression: `raise_for_status()` on Polar's reply raised HTTPStatusError
+    straight through the view, so a wrong-environment product id or an expired
+    token produced `Internal Server Error: /api/billing/checkout` with no hint.
+    """
+
+    def setUp(self):
+        self.user = User.objects.create_user("shopper", "shopper@example.com", "password123", email_verified=True)
+        self.access = create_access_token(self.user)
+
+    def _checkout(self, plan="pro"):
+        return self.client.post(
+            "/api/billing/checkout",
+            json.dumps({"plan": plan}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {self.access}",
+        )
+
+    def _portal(self):
+        return self.client.post(
+            "/api/billing/portal",
+            json.dumps({}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION=f"Bearer {self.access}",
+        )
+
+    def test_checkout_success_returns_polar_url(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(200, {"id": "cs_1", "url": "https://polar.sh/checkout/cs_1"}),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["url"], "https://polar.sh/checkout/cs_1")
+
+    def test_checkout_maps_product_not_found_to_502(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_from_other_env"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(422, {"detail": "Product not found."}),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        detail = response.json()["detail"]
+        self.assertIn("rejected the request", detail)
+        self.assertIn("Product not found", detail)
+
+    def test_checkout_maps_rejected_credentials_to_502(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(401, {"detail": "Unauthorized"}),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("credentials", response.json()["detail"].lower())
+
+    def test_checkout_maps_provider_outage_to_502(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(503, "<html>maintenance</html>"),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("try again", response.json()["detail"].lower())
+
+    def test_checkout_maps_timeout_to_502(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                side_effect=httpx.ConnectTimeout("timed out"),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("unreachable", response.json()["detail"].lower())
+
+    def test_checkout_maps_missing_url_to_502(self):
+        with patch.dict(PLANS["pro"], {"product_id": "prod_test"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(200, {"id": "cs_1"}),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("did not return a checkout URL", response.json()["detail"])
+
+    def test_checkout_maps_not_found_to_environment_hint(self):
+        # Polar answers 404 when the product id belongs to the other environment
+        # (sandbox vs live) or to another organization — the classic mismatch.
+        with patch.dict(PLANS["pro"], {"product_id": "prod_from_other_env"}):
+            with patch(
+                "billing.services.httpx.post",
+                return_value=polar_response(404, {"detail": "Product not found"}),
+            ):
+                response = self._checkout("pro")
+        self.assertEqual(response.status_code, 502)
+        detail = response.json()["detail"]
+        self.assertIn("404", detail)
+        self.assertIn("POLAR_PRODUCT_PRO", detail)
+
+    def test_portal_maps_provider_failure_to_502(self):
+        self.user.polar_customer_id = "cus_123"
+        self.user.save(update_fields=["polar_customer_id"])
+        with patch(
+            "billing.services.httpx.post",
+            return_value=polar_response(422, {"detail": "Customer not found."}, "/customer-sessions"),
+        ):
+            response = self._portal()
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Customer not found", response.json()["detail"])
+
+    def test_oauth_error_description_is_preferred_over_the_code(self):
+        detail = _polar_error_detail(
+            polar_response(
+                401,
+                {
+                    "error": "invalid_token",
+                    "error_description": "The access token provided is expired, revoked, malformed.",
+                },
+            )
+        )
+        self.assertIn("expired, revoked", detail)
+
+    def test_portal_without_customer_stays_400(self):
+        with patch("billing.services.httpx.post") as post:
+            response = self._portal()
+        self.assertEqual(response.status_code, 400)
+        post.assert_not_called()
+
+
+@override_settings(POLAR_ACCESS_TOKEN="polar_oat_test", POLAR_USE_SANDBOX=True)
+class PolarCheckCommandTests(TestCase):
+    """`manage.py polar_check` must expose the sandbox/live product mismatch."""
+
+    def _run(self):
+        out = StringIO()
+        call_command("polar_check", stdout=out)
+        return out.getvalue()
+
+    def test_reports_resolved_products(self):
+        listing = polar_response(200, {"items": [{"id": "prod_pro"}]})
+        pro = polar_response(200, {"id": "prod_pro", "name": "Pro monthly", "type": "recurring"})
+        business = polar_response(200, {"id": "prod_biz", "name": "Business monthly", "type": "recurring"})
+        with patch.dict(PLANS["pro"], {"product_id": "prod_pro"}):
+            with patch.dict(PLANS["business"], {"product_id": "prod_biz"}):
+                with patch("billing.services.httpx.get", side_effect=[listing, pro, business]):
+                    output = self._run()
+        self.assertIn("sandbox", output)
+        self.assertIn("token accepted", output)
+        self.assertIn("Pro monthly", output)
+        self.assertIn("Business monthly", output)
+        self.assertNotIn("Checkout will not work", output)
+
+    def test_flags_a_product_from_the_other_environment(self):
+        listing = polar_response(200, {"items": []})
+        missing = polar_response(404, {"detail": "Product not found"})
+        with patch.dict(PLANS["pro"], {"product_id": "prod_other_env"}):
+            with patch.dict(PLANS["business"], {"product_id": ""}):
+                with patch("billing.services.httpx.get", side_effect=[listing, missing]):
+                    output = self._run()
+        self.assertIn("404", output)
+        self.assertIn("prod_other_env", output)
+        self.assertIn("coming soon", output)
+        self.assertIn("Checkout will not work", output)
+
+    @override_settings(POLAR_ACCESS_TOKEN="")
+    def test_reports_unconfigured_token_without_calling_polar(self):
+        with patch("billing.services.httpx.get") as get:
+            output = self._run()
+        self.assertIn("POLAR_ACCESS_TOKEN is unset", output)
+        get.assert_not_called()

@@ -126,6 +126,16 @@ versioning once tagged.
   dashboard, `POST /api/webhooks/polar` (same raw-body + `webhook-id` /
   `webhook-timestamp` / `webhook-signature` verification and idempotent
   `WebhookEvent` ledger). `/api/billing/webhook` stays as an alias.
+- Clicking "Upgrade" no longer returns an opaque
+  `Internal Server Error: /api/billing/checkout` when Polar rejects the call
+  (expired/wrong-environment token, product id that belongs to the other
+  environment, provider outage or timeout): every Polar REST call is wrapped,
+  the provider's own error text is logged, and the API answers 502 with a
+  message that says what to fix. A reply without a checkout URL is no longer a
+  `KeyError` → 500 either. A Polar **404** now reads as "this product does not
+  exist in the environment the token belongs to", and `manage.py polar_check`
+  (new) prints the API host, token status and per-plan product lookup so the
+  mismatch can be found without reading logs.
 - Unverified accounts can now actually get verified from the SPA: Account
   settings shows a "Verify your email address" card with a "Resend verification
   email" button, and the upgrade card shows an inline nudge (with the same

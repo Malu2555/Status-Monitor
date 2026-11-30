@@ -81,6 +81,16 @@ class PolarNotConfigured(RuntimeError):
     """Raised when no API token is configured on the server."""
 
 
+class PolarAPIError(RuntimeError):
+    """Raised when a Polar REST call fails (bad config, provider outage, timeout).
+
+    Kept separate from ``PolarNotConfigured`` (503, "we never even called
+    Polar") so the API layer can answer 502 with an actionable message instead
+    of turning a Polar 4xx — e.g. a live product id used against the sandbox —
+    into an opaque 500.
+    """
+
+
 class SignatureError(ValueError):
     """Raised when a webhook signature does not match the raw body."""
 
@@ -183,6 +193,87 @@ def _frontend_url(path: str = "") -> str:
     return origin + path
 
 
+def _polar_error_detail(response: httpx.Response) -> str:
+    """Best-effort extraction of Polar's error text (never the whole HTML page).
+
+    Polar uses both FastAPI-style ``{"detail": ...}`` and OAuth-style
+    ``{"error": "invalid_token", "error_description": "..."}`` bodies, so the
+    descriptive field is preferred over the machine code.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return (response.text or "").strip()[:200]
+    if isinstance(payload, dict):
+        for key in ("detail", "error_description", "error", "message"):
+            value = payload.get(key)
+            if value:
+                return str(value)[:200]
+    return (response.text or "").strip()[:200]
+
+
+def _polar_error_message(status: int, detail: str) -> str:
+    """Translate a Polar HTTP status into something a dashboard user can act on."""
+    if status in (401, 403):
+        return (
+            "Billing is not configured correctly: Polar rejected our API credentials "
+            "(check POLAR_ACCESS_TOKEN and that POLAR_USE_SANDBOX matches the token)."
+        )
+    if status == 404:
+        return (
+            "Polar returned 404: the product or customer does not exist in the environment "
+            f"this token belongs to ({detail or 'not found'}). POLAR_PRODUCT_PRO / "
+            "POLAR_PRODUCT_BUSINESS must come from the same Polar environment as "
+            "POLAR_ACCESS_TOKEN (sandbox vs live)."
+        )
+    if status == 422:
+        return f"Billing provider rejected the request: {detail or 'unknown product or customer'}."
+    if status >= 500:
+        return "Billing provider is having trouble right now. Try again shortly."
+    suffix = f": {detail}" if detail else "."
+    return f"Billing request failed ({status}){suffix}"
+
+
+def _post_polar(path: str, payload: dict) -> dict:
+    """POST to the Polar REST API, normalising every failure mode.
+
+    Polar answers 4xx for configuration mistakes (a token from the other
+    environment, a product id that belongs to live while we point at sandbox,
+    an unreachable success URL, …) and 5xx while degraded. httpx raises those as
+    ``HTTPStatusError``; letting it escape the view turned a "fix your env vars"
+    condition into an opaque ``Internal Server Error``. Everything except
+    ``PolarNotConfigured`` (raised before any network call) is logged with the
+    provider detail and re-raised as ``PolarAPIError``.
+    """
+    headers = polar_headers()
+    url = f"{settings.POLAR_API_BASE}{path}"
+    try:
+        response = httpx.post(url, json=payload, headers=headers, timeout=20)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        detail = _polar_error_detail(exc.response)
+        logger.error(
+            "polar %s failed: status=%s url=%s detail=%s",
+            path,
+            exc.response.status_code,
+            url,
+            detail,
+        )
+        raise PolarAPIError(_polar_error_message(exc.response.status_code, detail)) from exc
+    except httpx.HTTPError as exc:
+        logger.error("polar %s unreachable (url=%s): %s", path, url, exc)
+        raise PolarAPIError("Billing provider is unreachable right now. Try again shortly.") from exc
+    try:
+        data = response.json()
+    except ValueError as exc:
+        logger.error("polar %s returned a non-JSON body: %s", path, response.text[:200])
+        raise PolarAPIError("Billing provider returned an unexpected response.") from exc
+    if not isinstance(data, dict):
+        logger.error("polar %s returned an unexpected payload: %r", path, data)
+        raise PolarAPIError("Billing provider returned an unexpected response.")
+    return data
+
+
 def create_checkout_session(user, plan: str) -> str:
     """Create a Polar Checkout Session URL for one of our paid plans."""
     if plan not in ("pro", "business"):
@@ -198,14 +289,11 @@ def create_checkout_session(user, plan: str) -> str:
         "customer_metadata": {"user_id": str(user.pk)},
         "allow_discount_codes": True,
     }
-    response = httpx.post(
-        f"{settings.POLAR_API_BASE}/checkout-sessions",
-        json=body,
-        headers=polar_headers(),
-        timeout=20,
-    )
-    response.raise_for_status()
-    url = response.json()["url"]
+    data = _post_polar("/checkout-sessions", body)
+    url = data.get("url")
+    if not url:
+        logger.error("polar checkout returned no url: keys=%s", sorted(data))
+        raise PolarAPIError("Billing provider did not return a checkout URL.")
     logger.info("polar checkout created: user=%s plan=%s", user.pk, plan)
     return url
 
@@ -214,17 +302,86 @@ def create_portal_session(user) -> str:
     """Create a Polar Customer Session and return its portal URL."""
     if not user.polar_customer_id:
         raise ValueError("No active subscription — subscribe first.")
-    response = httpx.post(
-        f"{settings.POLAR_API_BASE}/customer-sessions",
-        json={"customer_id": user.polar_customer_id},
-        headers=polar_headers(),
-        timeout=20,
-    )
-    response.raise_for_status()
-    url = response.json().get("customer_portal_url")
+    data = _post_polar("/customer-sessions", {"customer_id": user.polar_customer_id})
+    url = data.get("customer_portal_url")
     if not url:
         raise ValueError("Polar did not return a customer portal URL.")
     return url
+
+
+def _get_polar(path: str) -> Any:
+    """GET from the Polar REST API with the same failure normalisation as POST."""
+    headers = polar_headers()
+    url = f"{settings.POLAR_API_BASE}{path}"
+    try:
+        response = httpx.get(url, headers=headers, timeout=20)
+        response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        detail = _polar_error_detail(exc.response)
+        logger.warning(
+            "polar GET %s failed: status=%s url=%s detail=%s",
+            path,
+            exc.response.status_code,
+            url,
+            detail,
+        )
+        raise PolarAPIError(_polar_error_message(exc.response.status_code, detail)) from exc
+    except httpx.HTTPError as exc:
+        logger.warning("polar GET %s unreachable (url=%s): %s", path, url, exc)
+        raise PolarAPIError("Billing provider is unreachable right now. Try again shortly.") from exc
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise PolarAPIError("Billing provider returned an unexpected response.") from exc
+
+
+def verify_polar_configuration() -> dict:
+    """Probe the configured Polar environment — the engine behind `manage.py polar_check`.
+
+    Reports what checkout will actually see: which API host we talk to, whether
+    the token is accepted, and whether each plan's product id resolves *in that
+    same environment* (Polar answers 404 for a product that belongs to the other
+    environment or another organization). Never raises for a failed probe — each
+    entry carries ``ok``/``message`` so the command prints one line per check.
+    """
+    report = {
+        "sandbox": bool(settings.POLAR_USE_SANDBOX),
+        "api_base": settings.POLAR_API_BASE,
+        "token_set": bool(settings.POLAR_ACCESS_TOKEN),
+        "token_message": "",
+        "products": {},
+    }
+    if not report["token_set"]:
+        report["token_message"] = "POLAR_ACCESS_TOKEN is unset — checkout answers 503."
+        return report
+    try:
+        listing = _get_polar("/products?limit=1")
+        items = listing.get("items", []) if isinstance(listing, dict) else listing
+        report["token_message"] = f"token accepted — {len(items)} product(s) visible to this organization."
+    except PolarAPIError as exc:
+        report["token_message"] = str(exc)
+    for plan in ("pro", "business"):
+        product_id = PLANS[plan]["product_id"]
+        if not product_id:
+            report["products"][plan] = {
+                "ok": False,
+                "product_id": "",
+                "message": "not configured — the plan renders as coming soon",
+            }
+            continue
+        try:
+            product = _get_polar(f"/products/{product_id}")
+        except PolarAPIError as exc:
+            report["products"][plan] = {"ok": False, "product_id": product_id, "message": str(exc)}
+            continue
+        name = product.get("name") if isinstance(product, dict) else None
+        kind = product.get("type") if isinstance(product, dict) else None
+        report["products"][plan] = {
+            "ok": True,
+            "product_id": product_id,
+            "message": f"{name or 'unnamed product'}{f' ({kind})' if kind else ''}",
+        }
+    return report
 
 
 def verify_signature(request_body: bytes, headers: Mapping[str, str]) -> None:

@@ -4,7 +4,8 @@ Conventions — HTTP status codes across all routers:
   200 OK · 201 created · 204 deleted · 400 bad request / plan limit ·
   401 unauthenticated · 403 CSRF mismatch (refresh only) · 404 not found ·
   422 validation / SSRF-blocked URL / interval below plan minimum ·
-  429 rate limited · 503 billing provider not configured
+  429 rate limited · 502 upstream provider rejected the request / unreachable ·
+  503 billing provider not configured
 """
 
 import logging
