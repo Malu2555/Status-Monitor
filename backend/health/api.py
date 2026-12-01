@@ -1,4 +1,4 @@
-"""GET /api/health — unauthenticated liveness probe for orchestrators.
+"""GET/HEAD /api/health — unauthenticated liveness probe for orchestrators.
 
 Runs a DB query (SELECT 1) and a cache set/get round-trip, returning 200 with
 a JSON body when everything is fine or 503 naming the failing component.
@@ -77,7 +77,10 @@ def _scheduler_state() -> str:
     return f"stale {minutes}m"
 
 
-@router.get("/health", auth=None, throttle=[], url_name="health")
+# HEAD is registered alongside GET so HEAD-only probes (UptimeRobot, some load
+# balancers) get the same 200/503 instead of the 405 ninja returns for an
+# unregistered verb. Gunicorn strips the body from HEAD responses.
+@router.api_operation(["GET", "HEAD"], "/health", auth=None, throttle=[], url_name="health")
 def health(request):
     db_ok, db_detail = _database_ok()
     cache_ok, cache_detail = _cache_ok()

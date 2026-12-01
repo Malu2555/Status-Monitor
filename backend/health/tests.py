@@ -20,6 +20,21 @@ class HealthEndpointTests(TestCase):
         self.assertEqual(body["db"], "ok")
         self.assertEqual(body["cache"], "ok")
 
+    def test_health_head_ok(self):
+        """HEAD-only probes (UptimeRobot) get the same 200 as GET, body stripped."""
+        response = self.client.head("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertEqual(response.content, b"")
+
+    @override_settings(HEALTH_VERBOSE=False)
+    def test_health_head_reports_degraded(self):
+        with mock.patch("health.api._database_ok", return_value=(False, "RuntimeError: db down")):
+            with self.assertLogs("health", level="ERROR"):
+                response = self.client.head("/api/health")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.content, b"")
+
     @override_settings(HEALTH_VERBOSE=True)
     def test_health_db_down(self):
         with mock.patch("health.api._database_ok", return_value=(False, "RuntimeError: db down")):

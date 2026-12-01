@@ -33,6 +33,8 @@ versioning once tagged.
   `past_incidents`, `maintenance`, per-monitor `uptime_7d` / `uptime_30d` /
   `uptime_30d_series`); daily buckets are aggregated in SQL so each public
   request stays a handful of queries instead of loading raw checks.
+- `/api/health` now accepts `HEAD` as well as `GET`, so HEAD-only uptime probes
+  (UptimeRobot) get the same 200/503 instead of a 405.
 
 ### Changed
 - Admin job triggers now require superuser; staff retains moderation API access.

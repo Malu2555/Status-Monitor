@@ -221,8 +221,9 @@ cd backend
   and switch `CACHES["default"]["BACKEND"]` to
   `django.core.cache.backends.redis.RedisCache` (with a redis:// `LOCATION`).
   Everything using the cache (throttling) keeps working — no code changes.
-- `GET /api/health` is an unauthenticated liveness probe (DB + cache) for
-  load balancers / k8s — 200 with a JSON body when healthy, 503 otherwise.
+- `GET`/`HEAD /api/health` is an unauthenticated liveness probe (DB + cache) for
+  load balancers / k8s — 200 with a JSON body when healthy, 503 otherwise
+  (HEAD gets the same status with the body stripped).
   It also keeps the free Render instance (and the scheduler inside it) awake.
 - Polar webhooks are idempotent (see the `WebhookEvent` ledger in the Django
   admin, when enabled). Downtime alerts flow through an outbox:

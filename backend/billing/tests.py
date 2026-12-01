@@ -295,7 +295,7 @@ class CheckoutGuardTests(TestCase):
         self.assertIn("not configured", response.json()["detail"].lower())
 
 
-def polar_response(status, payload, path="/checkout-sessions"):
+def polar_response(status, payload, path="/checkouts/"):
     """Build an httpx.Response with the request attached (raise_for_status needs it)."""
     request = httpx.Request("POST", f"https://sandbox-api.polar.sh/v1{path}")
     if isinstance(payload, (bytes, str)):
@@ -420,7 +420,7 @@ class PolarAPIFailureTests(TestCase):
             ) as post:
                 response = self._checkout("pro")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(post.call_args.args[0], "https://proxy.internal/polar/v1/checkout-sessions")
+        self.assertEqual(post.call_args.args[0], "https://proxy.internal/polar/v1/checkouts/")
 
     def test_polar_calls_follow_the_trailing_slash_redirect(self):
         # `GET /v1/products` answers 307 -> `/v1/products/`; httpx does not follow
