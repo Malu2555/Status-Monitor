@@ -315,7 +315,7 @@ def resolve_polar_api_base(base_url: str | None) -> str:
     """Return the Polar REST base to call: the live API unless explicitly overridden.
 
     Request URLs are built as ``f"{base}{path}"`` (e.g. ``/checkout-sessions``),
-    so the value is normalised once here instead of at every call site:
+    so the value is normalized once here instead of at every call site:
     whitespace and a trailing slash are dropped, and a bare host
     (`https://sandbox-api.polar.sh`) gets the `/v1` segment that every Polar
     endpoint lives under. A custom path — proxy, gateway — passes through

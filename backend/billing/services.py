@@ -236,7 +236,7 @@ def _polar_error_message(status: int, detail: str) -> str:
 
 
 def _post_polar(path: str, payload: dict) -> dict:
-    """POST to the Polar REST API, normalising every failure mode.
+    """POST to the Polar REST API, normalizing every failure mode.
 
     Polar answers 4xx for configuration mistakes (a token from the other
     environment, a product id that belongs to live while we point at sandbox,
@@ -339,7 +339,7 @@ def create_portal_session(user) -> str:
 
 
 def _get_polar(path: str) -> Any:
-    """GET from the Polar REST API with the same failure normalisation as POST."""
+    """GET from the Polar REST API with the same failure normalization as POST."""
     headers = polar_headers()
     url = f"{settings.POLAR_API_BASE}{path}"
     try:
