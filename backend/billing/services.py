@@ -305,7 +305,7 @@ def create_checkout_session(user, plan: str) -> str:
     if not product_id:
         raise ValueError("Polar product for this plan is not configured.")
     body = {
-        "product_id": [product_id],
+        "products": [product_id],
         "success_url": _frontend_url("/dashboard?billing=success"),
         "customer_email": user.email,
         "metadata": {"user_id": str(user.pk), "plan": plan},
