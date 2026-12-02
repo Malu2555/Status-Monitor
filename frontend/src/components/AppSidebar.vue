@@ -11,12 +11,6 @@ const primary = [
   { label: 'Monitors', icon: 'monitor', to: { name: 'monitors' }, match: ['monitors', 'monitor'] },
   { label: 'Status Pages', icon: 'window', to: { name: 'statuspages' }, match: ['statuspages'] },
 ]
-const settings = {
-  label: 'Settings',
-  icon: 'settings',
-  to: { name: 'account' },
-  match: ['account', 'security', 'notifications', 'maintenance'],
-}
 
 function isActive(item) {
   return item.match.includes(route.name)
@@ -41,16 +35,5 @@ function isActive(item) {
         <span>{{ item.label }}</span>
       </router-link>
     </nav>
-
-    <div class="sidebar-footer">
-      <router-link
-        :to="settings.to"
-        class="sidebar-item"
-        :class="{ 'is-active': isActive(settings) }"
-      >
-        <AppIcon :name="settings.icon" :size="20" />
-        <span>{{ settings.label }}</span>
-      </router-link>
-    </div>
   </aside>
 </template>

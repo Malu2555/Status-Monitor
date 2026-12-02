@@ -118,6 +118,7 @@
     line-height: 32px;
   }
 }
+.min-w-0 { min-width: 0; }
 
 /* ---------- color ---------- */
 .text-muted { color: var(--color-muted); }

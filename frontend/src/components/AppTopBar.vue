@@ -111,6 +111,14 @@ async function onLogout() {
           >
             <AppIcon name="lock" :size="16" /> Security
           </router-link>
+          <router-link
+            :to="{ name: 'account' }"
+            class="avatar-menu__item"
+            role="menuitem"
+            @click="closeMenu()"
+          >
+            <AppIcon name="settings" :size="16" /> Settings
+          </router-link>
           <div class="avatar-menu__divider"></div>
           <button type="button" class="avatar-menu__item" role="menuitem" @click="onLogout">
             <AppIcon name="x" :size="16" /> Log out

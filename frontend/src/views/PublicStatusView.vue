@@ -77,7 +77,7 @@ onBeforeUnmount(() => clearInterval(timer))
       <div v-else class="monitor-grid mt-6">
         <article v-for="m in monitors" :key="m.id" class="card">
           <div class="flex justify-between items-start gap-2">
-            <div class="flex-1 truncate">
+            <div class="flex-1 min-w-0 truncate">
               <h3 class="font-semibold truncate">{{ m.name }}</h3>
               <p class="text-xs text-muted">{{ kindLabel(m.kind) }}</p>
               <a :href="m.url" target="_blank" rel="noopener" class="text-xs text-muted truncate monitor-url">{{ m.url }}</a>
@@ -88,7 +88,7 @@ onBeforeUnmount(() => clearInterval(timer))
             <UptimeBars :buckets="padDailySeries(m.uptime_30d_series)" legend />
             <p class="text-xs text-muted mt-1">Uptime over the last 30 days, one bar per day</p>
           </div>
-          <div class="flex justify-between text-xs text-muted mt-3 flex-wrap gap-2">
+          <div class="flex justify-start text-xs text-muted mt-3 flex-wrap gap-2">
             <span v-if="['http', 'keyword'].includes(m.kind)">
               Response <strong>{{ formatMs(m.last_response_ms) }}</strong>
             </span>
